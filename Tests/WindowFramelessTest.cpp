@@ -24,9 +24,11 @@
 #include <AK/StringView.h>
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/EventLoop.h>
+#include <LibGUI/Action.h>
 #include <LibGUI/Application.h>
 #include <LibGUI/ConnectionToWindowServer.h>
 #include <LibGUI/Event.h>
+#include <LibGUI/Menu.h>
 #include <LibGUI/Painter.h>
 #include <LibGUI/Widget.h>
 #include <LibGUI/Window.h>
@@ -184,6 +186,10 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
     initial_frameless->set_rect(400, 100, 200, 150);
     initial_frameless->set_frameless(true);
     (void)initial_frameless->set_main_widget<TestCanvasWidget>(Gfx::Color(0, 80, 255));
+    // A menu bar must not be drawn on a frameless window: the top band checked
+    // below stays client-blue instead of becoming the menubar strip.
+    auto initial_menu = initial_frameless->add_menu("&File"_string);
+    initial_menu->add_action(GUI::Action::create("&Open", [](auto&) { }));
     initial_frameless->show();
 
     // 2. Window created with a normal server-side frame at (100, 100, 240, 180).
@@ -191,6 +197,10 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
     target->set_title("Frameless Target");
     target->set_rect(100, 100, 240, 180);
     auto target_widget = target->set_main_widget<TestCanvasWidget>(Gfx::Color(0, 200, 0));
+    // Runtime set_frameless(true) must hide this menu bar too; the former
+    // titlebar-band pixel checked in step 2 must become client green.
+    auto target_menu = target->add_menu("&File"_string);
+    target_menu->add_action(GUI::Action::create("&Open", [](auto&) { }));
     target->show();
 
     // Verify initial states:
