@@ -188,6 +188,27 @@ check "BatteryApplet: 1 batteries, 42%, Charging" "$DPMS_APPLET_LOG"
 check "layer surface namespace='serenity-applet:Battery' layer=top" "$DPMS_LOG"
 check "layer configure 50x16" "$DPMS_APPLET_LOG"
 check_absent "unknown wl_surface" "$DPMS_APPLET_LOG"
+
+# Right-clicking the applet must open its context menu next to the applet in
+# the bottom-right applet area, not near (0, 0) at the top-left of the screen.
+VI="$("$SDE_ROOT/scripts/build-virtual-input.sh" 2>/dev/null | tail -1)"
+read -r BX BY <<< "$(sed -n "s/.*'Battery' [0-9]*x[0-9]*+\([0-9]*\),\([0-9]*\).*/\1 \2/p" "$DPMS_LOG" | tail -1)"
+if [[ -n "${BX:-}" && -n "${BY:-}" && -x "$VI" ]]; then
+    env WAYLAND_DISPLAY="$DPMS_SOCK" "$VI" --extent 1280 720 \
+        --move "$((BX + 8))" "$((BY + 8))" --sleep 100 \
+        --button 0x111 press --sleep 60 --button 0x111 release --linger 300 \
+        >/dev/null 2>&1 || true
+    sleep 0.5
+    echo "=== BatteryApplet: right-click context menu position ==="
+    grep -E "menu layer .* created" "$DPMS_APPLET_LOG" || true
+    read -r MX MY <<< "$(sed -n "s/.*menu layer [0-9]* created ([0-9]*x[0-9]*) at \([0-9]*\),\([0-9]*\).*/\1 \2/p" "$DPMS_APPLET_LOG" | tail -1)"
+    if [[ -n "${MX:-}" && -n "${MY:-}" ]] && (( MX > 900 && MY > 550 )); then
+        echo "  ok: context menu opened near the applet at $MX,$MY (applet at $BX,$BY)"
+    else
+        echo "  FAIL: context menu opened at ${MX:-none},${MY:-none} (expected near applet at $BX,$BY)"
+        fail=1
+    fi
+fi
 kill "$dpms_applet_pid" 2>/dev/null || true
 wait "$dpms_applet_pid" 2>/dev/null || true
 pkill -P "$dpms_comp_pid" 2>/dev/null || true
