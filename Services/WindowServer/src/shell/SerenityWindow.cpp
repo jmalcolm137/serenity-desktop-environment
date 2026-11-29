@@ -191,6 +191,21 @@ static void serenity_toplevel_set_always_on_top(wl_client*, wl_resource* resourc
     dbgln("WindowServer: toplevel wm_id={} always-on-top={}", toplevel->wm_id, toplevel->always_on_top);
 }
 
+static void serenity_toplevel_set_frameless(wl_client*, wl_resource* resource, int32_t frameless)
+{
+    auto* chrome = static_cast<SerenityChrome*>(wl_resource_get_user_data(resource));
+    Toplevel* toplevel = chrome ? chrome->toplevel : nullptr;
+    if (!toplevel)
+        return;
+
+    bool const value = frameless != 0;
+    if (toplevel->frameless == value)
+        return;
+    toplevel->frameless = value;
+    toplevel_update_frame(*toplevel);
+    dbgln("WindowServer: toplevel wm_id={} frameless={}", toplevel->wm_id, value);
+}
+
 static struct serenity_toplevel_interface const s_serenity_toplevel_implementation = {
     .set_icon = serenity_toplevel_set_icon,
     .destroy = serenity_toplevel_request_destroy,
@@ -198,6 +213,7 @@ static struct serenity_toplevel_interface const s_serenity_toplevel_implementati
     .set_launch_origin = serenity_toplevel_set_launch_origin,
     .set_menubar_inset = serenity_toplevel_set_menubar_inset,
     .set_always_on_top = serenity_toplevel_set_always_on_top,
+    .set_frameless = serenity_toplevel_set_frameless,
 };
 
 static void serenity_window_manager_get_toplevel(wl_client* client, wl_resource* resource, uint32_t id, wl_resource* surface_resource)
@@ -232,7 +248,7 @@ static void serenity_window_manager_get_toplevel(wl_client* client, wl_resource*
         dbgln("WindowServer: get_toplevel for an unknown surface; returning an inert handle");
     }
 
-    auto* chrome = wl_resource_create(client, &serenity_toplevel_interface, min(wl_resource_get_version(resource), 4u), id);
+    auto* chrome = wl_resource_create(client, &serenity_toplevel_interface, min(wl_resource_get_version(resource), 5u), id);
     if (!chrome) {
         wl_client_post_no_memory(client);
         return;
@@ -510,7 +526,7 @@ static void serenity_window_manager_request_capture(wl_client*, wl_resource* res
 static void serenity_window_manager_bind(wl_client* client, void* data, uint32_t version, uint32_t id)
 {
     auto& server = *static_cast<Server*>(data);
-    auto* resource = wl_resource_create(client, &serenity_window_manager_interface, min(version, 4u), id);
+    auto* resource = wl_resource_create(client, &serenity_window_manager_interface, min(version, 5u), id);
     if (!resource) {
         wl_client_post_no_memory(client);
         return;
@@ -539,5 +555,5 @@ static void serenity_window_manager_bind(wl_client* client, void* data, uint32_t
 
 void initialize_serenity_window(Server& server)
 {
-    wl_global_create(server.display, &serenity_window_manager_interface, 4, &server, serenity_window_manager_bind);
+    wl_global_create(server.display, &serenity_window_manager_interface, 5, &server, serenity_window_manager_bind);
 }

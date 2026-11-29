@@ -282,6 +282,9 @@ struct Toplevel {
     // client that explicitly requests server-side decorations (the LibGUI/
     // Serenity apps do) gets the compositor frame instead.
     bool client_side_decorations { true };
+    // The client asked for no frame (SerenityOS Window::set_frameless()), so
+    // its content fills the whole window like a client-side-decorated one.
+    bool frameless { false };
     // Whether we have already sent a decoration configure. set_mode() schedules
     // a configure, so it must run only when the mode actually changes — not on
     // every commit (that would configure-storm the client).

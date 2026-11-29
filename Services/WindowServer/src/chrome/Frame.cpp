@@ -83,7 +83,7 @@ FrameHit hit_test_frame(Server& server, double x, double y)
         // here; carrying on to the next window behind meant a press on Firefox's
         // titlebar was taken by a window underneath it, which is why clicking there
         // dragged or maximised the Terminal behind it.
-        if (toplevel.client_side_decorations)
+        if (toplevel.client_side_decorations || toplevel.frameless)
             return hit;
 
         hit.toplevel = &toplevel;
@@ -334,9 +334,10 @@ void toplevel_update_frame(Toplevel& toplevel)
     if (content_width <= 0 || content_height <= 0)
         return;
 
-    // A client that draws its own decorations (Firefox/GTK CSD) gets no
+    // A client that draws its own decorations (Firefox/GTK CSD), or one that
+    // asked to be frameless (SerenityOS Window::set_frameless), gets no
     // compositor frame: its content fills the whole window.
-    if (toplevel.client_side_decorations) {
+    if (toplevel.client_side_decorations || toplevel.frameless) {
         toplevel.frame_left = 0;
         toplevel.frame_top = 0;
         toplevel.frame_right = 0;
