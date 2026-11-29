@@ -50,8 +50,9 @@ struct FramePaintResult {
 };
 
 // Paint a server-side frame using the active WindowTheme and upload the
-// resulting decoration strips to `buffers` (the content area is a solid scene
-// rect, so a window retains only the titlebar/border pixels).
+// resulting decoration strips to `buffers`. The content area is left
+// transparent, so a client with an alpha channel blends with the desktop (and a
+// window retains only the titlebar/border pixels).
 FramePaintResult paint_and_update_frame_buffers(
     FrameBuffers& buffers, wlr_scene_tree* parent, FramePaintParams const& params);
 void frame_buffers_set_visible(FrameBuffers& buffers, bool visible);

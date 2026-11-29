@@ -256,7 +256,13 @@ FramePaintResult paint_and_update_frame_buffers(
         buffers.background = wlr_scene_rect_create(buffers.tree, params.frame_size.width(), params.frame_size.height(), transparent);
     }
     wlr_scene_rect_set_size(buffers.background, params.frame_size.width(), params.frame_size.height());
-    set_scene_rect_color(buffers.background, g_palette->window());
+    // Keep the area behind the client transparent. The frame strips already
+    // paint every decoration pixel; filling the whole frame with the palette
+    // colour made a translucent client (Terminal's background opacity) blend
+    // against opaque grey instead of the desktop behind it. Opaque clients
+    // cover this rect anyway, so this is also correct for them.
+    float const transparent[4] = { 0, 0, 0, 0 };
+    wlr_scene_rect_set_color(buffers.background, transparent);
     wlr_scene_node_set_position(&buffers.background->node, 0, 0);
 
     // Paint directly into each decoration strip using Painter translation, so
