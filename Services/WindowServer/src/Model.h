@@ -227,6 +227,7 @@ struct Toplevel {
     // The client's scene buffer, for direct-scanout telemetry (wlroots emits
     // output_sample on the buffer, not on the output).
     wlr_scene_buffer* content_buffer { nullptr };
+    Optional<bool> content_buffer_opaque;
     wl_listener content_sample { };
     int frame_left { 0 };
     int frame_top { 0 };

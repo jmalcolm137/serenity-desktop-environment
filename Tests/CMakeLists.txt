@@ -178,6 +178,14 @@ add_sde_test(accessibility-text-change-test SOURCE AccessibilityTextChangeTest.c
 # new one plugged in: LibWM must re-acquire wl_keyboard when the capability returns.
 add_sde_test(libwm-keyboard-replug-test SOURCE KeyboardReplugTest.cpp)
 
+# Server-decorated alpha windows (e.g. Terminal with background opacity < 255)
+# must blend with what is behind the window rather than an opaque frame backing rect.
+add_sde_test(libwm-window-opacity-test SOURCE WindowOpacityTest.cpp)
+
+# Window::set_frameless() (e.g. Eyes -h and "Show Window Frame") must hide and
+# restore the compositor's server-side frame over serenity_toplevel.set_frameless.
+add_sde_test(libwm-window-frameless-test SOURCE WindowFramelessTest.cpp)
+
 # One target for the whole group, so scripts/build-tests.sh is a one-liner.
 get_property(SDE_TEST_TARGETS GLOBAL PROPERTY SDE_TEST_TARGETS)
 add_custom_target(sde-tests DEPENDS ${SDE_TEST_TARGETS})

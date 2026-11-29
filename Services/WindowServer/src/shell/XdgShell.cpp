@@ -245,6 +245,20 @@ static void toplevel_commit(wl_listener* listener, void*)
     Toplevel* toplevel = nullptr;
     toplevel = wl_container_of(listener, toplevel, commit);
     attach_toplevel_content_sample(*toplevel);
+    if (toplevel->content_buffer && toplevel->xdg_toplevel && toplevel->xdg_toplevel->base && toplevel->xdg_toplevel->base->surface) {
+        // wlroots' surface_reconfigure updates scene_buffer->opaque_region before
+        // attaching the new buffer (which updates buffer_is_opaque), and does not
+        // re-run scene_node_update when a same-size buffer changes between XRGB8888
+        // and ARGB8888. Refresh the node's visibility when its opacity class changes
+        // so windows behind a newly translucent client (e.g. Terminal changing
+        // Opacity from 255 to < 255) are un-culled and repainted.
+        bool const is_opaque = pixman_region32_not_empty(&toplevel->xdg_toplevel->base->surface->opaque_region) != 0;
+        if (toplevel->content_buffer_opaque.has_value() && *toplevel->content_buffer_opaque != is_opaque) {
+            wlr_scene_node_set_enabled(&toplevel->content_buffer->node, false);
+            wlr_scene_node_set_enabled(&toplevel->content_buffer->node, true);
+        }
+        toplevel->content_buffer_opaque = is_opaque;
+    }
     if (toplevel->xdg_toplevel->base->initial_commit) {
         // Restore the stored session size (R4.2), if any; otherwise let the
         // client pick.
