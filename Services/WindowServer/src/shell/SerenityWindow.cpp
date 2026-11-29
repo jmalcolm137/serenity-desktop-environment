@@ -206,6 +206,25 @@ static void serenity_toplevel_set_frameless(wl_client*, wl_resource* resource, i
     dbgln("WindowServer: toplevel wm_id={} frameless={}", toplevel->wm_id, value);
 }
 
+static void serenity_toplevel_set_position(wl_client*, wl_resource* resource, int32_t x, int32_t y)
+{
+    auto* chrome = static_cast<SerenityChrome*>(wl_resource_get_user_data(resource));
+    Toplevel* toplevel = chrome ? chrome->toplevel : nullptr;
+    if (!toplevel)
+        return;
+    // The request carries the content origin, which is what the client knows
+    // from the position event. Fullscreen/maximized/tiled windows are owned by
+    // the compositor's layout; only free windows may place themselves.
+    if (toplevel->fullscreen || toplevel->maximized || toplevel->tile_type != WindowTileType::None)
+        return;
+    int const node_x = x - static_cast<int>(toplevel->content_tree->node.x);
+    int const node_y = y - static_cast<int>(toplevel->content_tree->node.y);
+    wlr_scene_node_set_position(&toplevel->scene_tree->node, node_x, node_y);
+    toplevel->restore_position = { node_x, node_y };
+    toplevel_report_position(*toplevel);
+    dbgln("WindowServer: toplevel wm_id={} moved to content {},{}", toplevel->wm_id, x, y);
+}
+
 static struct serenity_toplevel_interface const s_serenity_toplevel_implementation = {
     .set_icon = serenity_toplevel_set_icon,
     .destroy = serenity_toplevel_request_destroy,
@@ -214,6 +233,7 @@ static struct serenity_toplevel_interface const s_serenity_toplevel_implementati
     .set_menubar_inset = serenity_toplevel_set_menubar_inset,
     .set_always_on_top = serenity_toplevel_set_always_on_top,
     .set_frameless = serenity_toplevel_set_frameless,
+    .set_position = serenity_toplevel_set_position,
 };
 
 static void serenity_window_manager_get_toplevel(wl_client* client, wl_resource* resource, uint32_t id, wl_resource* surface_resource)
@@ -248,7 +268,7 @@ static void serenity_window_manager_get_toplevel(wl_client* client, wl_resource*
         dbgln("WindowServer: get_toplevel for an unknown surface; returning an inert handle");
     }
 
-    auto* chrome = wl_resource_create(client, &serenity_toplevel_interface, min(wl_resource_get_version(resource), 5u), id);
+    auto* chrome = wl_resource_create(client, &serenity_toplevel_interface, min(wl_resource_get_version(resource), 6u), id);
     if (!chrome) {
         wl_client_post_no_memory(client);
         return;
@@ -526,7 +546,7 @@ static void serenity_window_manager_request_capture(wl_client*, wl_resource* res
 static void serenity_window_manager_bind(wl_client* client, void* data, uint32_t version, uint32_t id)
 {
     auto& server = *static_cast<Server*>(data);
-    auto* resource = wl_resource_create(client, &serenity_window_manager_interface, min(version, 5u), id);
+    auto* resource = wl_resource_create(client, &serenity_window_manager_interface, min(version, 6u), id);
     if (!resource) {
         wl_client_post_no_memory(client);
         return;
@@ -555,5 +575,5 @@ static void serenity_window_manager_bind(wl_client* client, void* data, uint32_t
 
 void initialize_serenity_window(Server& server)
 {
-    wl_global_create(server.display, &serenity_window_manager_interface, 5, &server, serenity_window_manager_bind);
+    wl_global_create(server.display, &serenity_window_manager_interface, 6, &server, serenity_window_manager_bind);
 }

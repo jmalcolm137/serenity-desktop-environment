@@ -7,6 +7,8 @@
 #    * a window created with `set_frameless(true)` before `show()` maps without
 #      a server-side titlebar or border;
 #    * a normal window starts with a server-drawn titlebar and border;
+#    * a frameless window can place itself with Window::move_to() (the new
+#      serenity_toplevel.set_position request; CatDog roams with it);
 #    * calling `set_frameless(true)` at runtime hides the server-side frame and
 #      zeroes its insets so client content fills from (0, 0);
 #    * clicking in the former titlebar band reaches the client widget instead of
@@ -76,6 +78,7 @@ sde_test_kill "$TEST_PID"
 cat "$RUNTIME/frameless.log"
 sde_test_expect "the frameless test client exited cleanly" test "$APP_STATUS" -eq 0
 sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: step1 ' "initial framed and initial frameless windows rendered as expected"
+sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: move position=600,300' "a frameless window moved itself with Window::move_to()"
 sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: step2 ' "set_frameless(true) at runtime hid the server-side frame"
 sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: client mousedown at 80,10' "a click in the former titlebar band reached the frameless client widget"
 sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: step3 ' "set_frameless(false) at runtime restored the server-side frame"

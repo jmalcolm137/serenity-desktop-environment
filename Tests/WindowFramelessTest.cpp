@@ -237,7 +237,28 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
         return 1;
     }
 
-    // 3. Hide the frame at runtime (`target->set_frameless(true)`).
+    // 3. A frameless window may place itself (SerenityOS Window::move_to()).
+    //    xdg-shell has no absolute positioning request, so this exercises
+    //    serenity_toplevel.set_position(). CatDog and its advice bubble use it
+    //    to roam across the desktop; normal toplevels stay compositor-placed.
+    initial_frameless->move_to(600, 300);
+    Gfx::IntPoint moved_position {};
+    bool move_ok = false;
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        pump_for_ms(50);
+        moved_position = initial_frameless->position();
+        if (moved_position == Gfx::IntPoint { 600, 300 }) {
+            move_ok = true;
+            break;
+        }
+    }
+    outln("FRAMELESS-TEST: move position={},{}", moved_position.x(), moved_position.y());
+    if (!move_ok) {
+        warnln("FAIL: a frameless window could not move itself with Window::move_to()");
+        return 1;
+    }
+
+    // 4. Hide the frame at runtime (`target->set_frameless(true)`).
     target->set_frameless(true);
     target_widget->update();
 
@@ -263,7 +284,7 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
         return 1;
     }
 
-    // 4. Ask the driver to click at screen (180, 110) — i.e. offset (80, 10) inside
+    // 5. Ask the driver to click at screen (180, 110) — i.e. offset (80, 10) inside
     //    the former titlebar band. Because the window is now frameless, hit_test_frame()
     //    must not intercept the press as a titlebar drag.
     outln("FRAMELESS_READY_FOR_CLICK");
@@ -280,7 +301,7 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
         return 1;
     }
 
-    // 5. Restore the frame at runtime (`target->set_frameless(false)`).
+    // 6. Restore the frame at runtime (`target->set_frameless(false)`).
     target->set_frameless(false);
     target_widget->update();
 
