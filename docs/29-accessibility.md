@@ -123,10 +123,10 @@ stays where it is; the magnifier's own "lock location" mode is the app's job.
 
 **Done.** The widget tree is published over a separate `LibAccessibility` library;
 LibGUI only builds the snapshot and receives change notifications. The Linux
-`sd-bus` backend publishes `Accessible`, `Component`, `Action`, `Value`,
-`Selection`, `Text` and `EditableText`, and emits `StateChanged` and
-`TextChanged` under `org.a11y.atspi.Event.Object`. The transport is the
-`dbus-1` bus. The session discovers the standard D-Bus-activated `org.a11y.Bus`
+`dbus-1` backend publishes `Accessible`, `Component`, `Action`, `Value`,
+`Selection`, `Table`, `Text` and `EditableText`, and emits `StateChanged`,
+`NameChanged` and `TextChanged` under `org.a11y.atspi.Event.Object`. The
+transport is the reference `dbus-1` library. The session discovers the standard D-Bus-activated `org.a11y.Bus`
 (at-spi2-core) and exports its address to every client before starting the
 services and the compositor (`scripts/sde-accessibility.sh`), so a real login
 gets accessibility without extra setup. An `AT_SPI_BUS_ADDRESS` already in the
@@ -135,11 +135,13 @@ starts and applications behave exactly as before.
 
 `Value` covers sliders, scroll bars and progress bars (`GetCurrentValue`,
 `GetMinimumValue`, `GetMaximumValue`, `GetMinimumIncrement`, `SetCurrentValue`).
-`Selection` currently covers tab widgets (selected tab, `SelectChild`,
-`IsChildSelected`, `ClearSelection`); list and table selection needs
-model-backed child nodes, which the snapshot does not materialize yet. Widget
-roles now use the unqualified `class_name()` (`"Button"`, `"Label"`, ...), as
-LibGUI generates it — the old `"GUI::Button"` strings all fell back to `Panel`.
+`Selection` covers tab widgets and list/tree/table rows. `ListView`,
+`TreeView` and `TableView` publish model-backed child nodes, and `Table` exposes
+rows, columns, cell access and row/column selection. Adjacent label/input pairs
+are exposed as `label-for` / `labelled-by`; `NameChanged` announces dynamic
+labels and buttons (the live-region path). Widget roles use the unqualified
+`class_name()` (`"Button"`, `"Label"`, ...), as LibGUI generates it — the old
+`"GUI::Button"` strings all fell back to `Panel`.
 
 ### Wayland keys and the pointer: `org.freedesktop.a11y.Manager`
 
@@ -159,19 +161,22 @@ the methods (the rule GNOME uses). Watched keys are reported and still handled
 normally; grabbed keys are reported to the screen reader and not delivered to
 the app or the compositor's shortcuts. The monitor stands aside while the
 session is locked, and the virtual-terminal switch keys can never be grabbed.
-The compositor uses the reference `dbus-1` library, not sd-bus, so this works on
-a non-systemd host; `scripts/run-a11y-keyboard-monitor-test.sh` drives a fake
+The compositor and `LibAccessibility` both use the reference `dbus-1` library
+(the latter through a small sd-bus-compatible shim), so neither adds a
+libsystemd dependency; `scripts/run-a11y-keyboard-monitor-test.sh` drives a fake
 Orca on a private session bus and asserts watching, grabbing, access control and
 `QueryPointer`.
 
 The implementation lives in:
-* `LibAccessibility` (framework) — the node model and Linux AT-SPI transport.
-* `GUI::AccessibilityServer` (LibGUI) — widget-tree snapshot, roles, actions,
-  text callbacks and event hooks.
+* `LibAccessibility` (framework) — the node model and Linux AT-SPI transport;
+  `Linux/SdBusCompat.*` is the small sd-bus-compatible layer over `dbus-1`.
+* `GUI::AccessibilityServer` (LibGUI) — widget-tree snapshot, roles, model-backed
+  rows/cells, actions, value/selection relations and event hooks.
 * `scripts/sde-accessibility.sh` — the session's bus discovery/export.
-* `scripts/run-atspi-test.sh` — headless walk of a window containing a label, a
-  button and an editable text field; asserts roles, extents, `Text`, `Action`,
-  `EditableText`, `StateChanged` and `TextChanged`.
+* `scripts/run-atspi-test.sh` — headless walk of a window containing a label,
+  button, editor, slider, tab widget, table and a labelled text field; asserts
+  roles, extents, `Value`, `Selection`, `Table`, relations, `Text`, `Action`,
+  `EditableText`, `StateChanged`, `NameChanged` and `TextChanged`.
 * `scripts/run-accessibility-env-test.sh` — discovery, parsing, export and the
   no-bus/opt-out paths.
 
@@ -182,7 +187,7 @@ See [`30-at-spi.md`](30-at-spi.md) for the interface/object mapping.
 1. Sticky keys: done.
 2. High contrast: done.
 3. Magnifier: done.
-4. AT-SPI: done (read-only tree, events, actions and text interfaces).
+4. AT-SPI: done (tree, events, actions, Value/Selection/Table, relations and text interfaces).
 
 ## Testing notes
 

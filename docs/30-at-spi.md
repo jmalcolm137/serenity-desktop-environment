@@ -7,7 +7,7 @@ technology (a screen reader, `accerciser`, a speech-to-text tool) talks to
 applications through AT-SPI over D-Bus.
 
 The implementation follows the shape below: `LibAccessibility` owns the
-platform-neutral node model and the Linux `sd-bus` transport; LibGUI builds the
+platform-neutral node model and the Linux `dbus-1` transport; LibGUI builds the
 widget snapshot and notifies the library about focus and text changes. The tree
 starts only on `AT_SPI_BUS_ADDRESS`; with no accessibility bus there is no server and
 no extra work.
@@ -23,7 +23,8 @@ no extra work.
    implements `org.a11y.atspi.Accessible` (`GetRole`, `GetName`, `GetChildCount`,
    `GetChildren`, `GetState`, `GetParent`, `GetInterfaces`) and, depending on the
    node, interfaces like `Component` (screen extents, hit-testing), `Action`
-   (`GetActions`, `DoAction`), `Text`, `Value`, `Selection`, `EditableText`.
+   (`GetActions`, `DoAction`), `Text`, `Value`, `Selection`, `Table`,
+   `EditableText`.
 4. Changes arrive as `org.a11y.atspi.Event.*` signals on `org.a11y.atspi.Event.Object`
    and friends: `StateChanged`, `NameChanged`, `TextChanged`, `ValueChanged`,
    `VisibleDataChanged`, …
@@ -105,12 +106,15 @@ maintains for the app's own widgets.
 
 All four steps are implemented. The headless test
 (`scripts/run-atspi-test.sh`) covers the read-only tree, Component extents, Action,
-Value, Selection, Text, EditableText, `StateChanged` and `TextChanged`.
+Value, Selection, Table, relations, Text, EditableText, `StateChanged`,
+`NameChanged` and `TextChanged`.
 
 `Value` is exposed for `GUI::Slider`, `GUI::Scrollbar` and `GUI::Progressbar`.
-`Selection` is exposed for `GUI::TabWidget`; list/table selection needs
-model-backed child nodes that the snapshot does not create yet. A `Table`
-interface and relations/live regions remain open items.
+`ListView`, `TreeView` and `TableView` publish model-backed child nodes;
+`Selection` covers tab widgets and list/tree/table rows, and `Table` exposes
+rows, columns, cell access and row/column selection. An adjacent label and input
+are related as `label-for` / `labelled-by`, and `NameChanged` announces dynamic
+labels and buttons.
 
 ## The compositor's half: Wayland keys and mouse review
 

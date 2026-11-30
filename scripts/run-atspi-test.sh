@@ -73,6 +73,7 @@ acall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDR
 ecall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.EditableText.$method" "$@" 2>&1; }
 vcall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Value.$method" "$@" 2>&1; }
 scall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Selection.$method" "$@" 2>&1; }
+tcalltable() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Table.$method" "$@" 2>&1; }
 
 NAME=""
 for _ in $(seq 1 40); do
@@ -102,6 +103,9 @@ if [[ -n "$NAME" ]]; then
         EDITABLE_PATH=""
         VALUE_PATH=""
         SELECTION_PATH=""
+        TABLE_PATH=""
+        RELATION_PATH=""
+        RELATIONS=""
         queue=("$FRAME_PATH")
         while (( ${#queue[@]} > 0 )); do
             node="${queue[0]}"
@@ -120,8 +124,19 @@ if [[ -n "$NAME" ]]; then
                 && grep -qF '(51,)' <<<"$(call "$node" GetRole)"; then
                 VALUE_PATH="$node"
             fi
-            if [[ -z "$SELECTION_PATH" ]] && grep -qF "org.a11y.atspi.Selection" <<<"$interfaces"; then
+            if [[ -z "$SELECTION_PATH" ]] && grep -qF "org.a11y.atspi.Selection" <<<"$interfaces" \
+                && grep -qF '(38,)' <<<"$(call "$node" GetRole)"; then
                 SELECTION_PATH="$node"
+            fi
+            if [[ -z "$TABLE_PATH" ]] && grep -qF "org.a11y.atspi.Table" <<<"$interfaces"; then
+                TABLE_PATH="$node"
+            fi
+            if [[ -z "$RELATION_PATH" ]]; then
+                candidate_relations="$(call "$node" GetRelationSet 2>/dev/null || true)"
+                if grep -q 'labelled-by' <<<"$candidate_relations"; then
+                    RELATION_PATH="$node"
+                    RELATIONS="$candidate_relations"
+                fi
             fi
             while IFS= read -r child; do
                 [[ -n "$child" ]] && queue+=("$child")
@@ -145,6 +160,7 @@ if [[ -n "$NAME" ]]; then
             check "DoAction reports success" "grep -qF '(true,)' <<<\"\$(acall '$ACTION_PATH' DoAction 0)\""
             sleep 0.3
             check "a StateChanged event is emitted" "grep -qF 'StateChanged' '$EVENT_LOG'"
+            check "a NameChanged event is emitted for the live label" "grep -qF 'NameChanged' '$EVENT_LOG'"
         fi
 
         check "a node exposes the Value interface" "[[ -n '$VALUE_PATH' ]]"
@@ -162,6 +178,22 @@ if [[ -n "$NAME" ]]; then
             check "the first tab is selected" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' IsChildSelected 0)\""
             check "SelectChild reports success" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' SelectChild 1)\""
             check "the second tab is now selected" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' IsChildSelected 1)\""
+        fi
+
+        check "a node exposes the Table interface" "[[ -n '$TABLE_PATH' ]]"
+        if [[ -n "$TABLE_PATH" ]]; then
+            check "the table has three rows" "grep -qF '(3,)' <<<\"\$(tcalltable '$TABLE_PATH' GetNRows)\""
+            check "the table has two columns" "grep -qF '(2,)' <<<\"\$(tcalltable '$TABLE_PATH' GetNColumns)\""
+            check "the table exposes its first cell" "grep -qF 'org/a11y/atspi/accessible/' <<<\"\$(tcalltable '$TABLE_PATH' GetAccessibleAt 0 0)\""
+            check "AddRowSelection reports success" "grep -qF '(true,)' <<<\"\$(tcalltable '$TABLE_PATH' AddRowSelection 0)\""
+            check "the first row is selected" "grep -qF '(true,)' <<<\"\$(tcalltable '$TABLE_PATH' IsSelected 0 0)\""
+            check "GetSelectedRows includes row zero" "grep -qF '0' <<<\"\$(tcalltable '$TABLE_PATH' GetSelectedRows)\""
+            check "RemoveRowSelection reports success" "grep -qF '(true,)' <<<\"\$(tcalltable '$TABLE_PATH' RemoveRowSelection 0)\""
+        fi
+
+        check "a node exposes a labelled-by relation" "[[ -n '$RELATION_PATH' ]]"
+        if [[ -n "$RELATION_PATH" ]]; then
+            check "the relation points at a label" "grep -qF 'labelled-by' <<<\"$RELATIONS\" && grep -qF 'org/a11y/atspi/accessible/' <<<\"$RELATIONS\""
         fi
 
         check "a node exposes the EditableText interface" "[[ -n '$EDITABLE_PATH' ]]"

@@ -251,7 +251,8 @@ story.append(table([
     ["Component", "Screen extents, position, size, hit testing, layer and focus."],
     ["Action", "Named actions and DoAction for buttons, menu items and check boxes."],
     ["Value", "Current value, minimum, maximum, minimum increment and SetCurrentValue for sliders, scroll bars and progress bars."],
-    ["Selection", "Selected children, SelectChild, IsChildSelected and ClearSelection. Currently used by tab widgets."],
+    ["Selection", "Selected children, SelectChild, IsChildSelected and ClearSelection. Used by tab widgets and list/tree/table rows."],
+    ["Table", "Rows, columns, cell access and row/column selection for TableView and TreeView."],
     ["Text / EditableText", "Character counts, text and range queries, caret and selection, insert/delete and paste."],
     ["Event.Object", "StateChanged and TextChanged notifications, including focus."],
 ], [1.35 * inch, 5.05 * inch]))
@@ -273,7 +274,7 @@ story.append(table([
     ["org.freedesktop.a11y.PointerLocator", "QueryPointer() -&gt; (a{sv} app_data, d rel_x, d rel_y) and PointerPositionChanged."],
 ], [2.75 * inch, 3.65 * inch]))
 story.append(P("Only the owner of the well-known name <i>org.gnome.Orca.KeyboardMonitor</i> may call the methods, which is the rule GNOME uses. Watched keys are reported and still delivered to the focused application. Grabbed keys are reported to the screen reader and are not delivered to the application or to the compositor's own shortcuts. The monitor stands aside while the session is locked, so an assistive technology cannot capture a password, and the virtual-terminal switch keys can never be grabbed, so a stopped screen reader cannot trap the user."))
-story.append(callout("<b>Portability.</b> The compositor-side manager uses the reference dbus-1 library through the same small AK wrapper as the portal backends, so it does not add a systemd dependency. The application-side AT-SPI transport in LibAccessibility still uses sd-bus; moving that transport to dbus-1 is a separate change."))
+story.append(callout("<b>Portability.</b> The compositor-side manager and the application-side AT-SPI transport both use the reference dbus-1 library (LibAccessibility through a small sd-bus-compatible shim), so the desktop does not add a libsystemd dependency and builds on a non-systemd host."))
 
 story.append(P("6. Testing", h2))
 story.append(table([
@@ -281,18 +282,25 @@ story.append(table([
     ["run-sticky-keys-test.sh", "Latching, chording, cancellation and modifier delivery."],
     ["run-high-contrast-test.sh", "Compositor chrome and client theme follow the high-contrast mode."],
     ["run-magnifier-test.sh", "The magnifier maps and receives repeated non-empty captures."],
-    ["run-atspi-test.sh", "Tree, roles, Component, Action, Value, Selection, Text/EditableText and change events."],
+    ["run-atspi-test.sh", "Tree, roles, Component, Action, Value, Selection, Table, relations, Text/EditableText, StateChanged/NameChanged/TextChanged."],
     ["run-accessibility-env-test.sh", "AT-SPI bus discovery, address export and the no-bus / opt-out paths."],
     ["run-a11y-keyboard-monitor-test.sh", "A fake Orca on a private session bus: watching, grabbing, access control and QueryPointer."],
 ], [2.15 * inch, 4.25 * inch]))
 story.append(P("All tests are headless and hermetic: private runtime directories, a private session bus where needed, and no dependency on a real screen reader or physical display."))
 
-story.append(P("7. Remaining work", h2))
+story.append(P("7. Implemented in this revision", h2))
 story.extend(bullets([
-    "<b>Table</b>: rows, columns, cells and row/column selection need model-backed child nodes in the snapshot.",
-    "<b>List and table selection</b>: the Selection interface currently covers tab widgets; list/table rows follow the same model-node work.",
-    "<b>Relations and live regions</b>: labelled-by / label-for and live-region announcements for dynamic content.",
-    "<b>Non-systemd application transport</b>: move LibAccessibility's AT-SPI D-Bus transport from sd-bus to dbus-1 for parity with the compositor manager.",
+    "<b>Table</b>: ListView, TreeView and TableView publish model-backed cells; Table exposes rows, columns, cell access and row/column selection.",
+    "<b>List and table selection</b>: Selection now covers tab widgets and list/tree/table rows, with SelectChild, IsChildSelected and ClearSelection.",
+    "<b>Relations and live regions</b>: adjacent label/input pairs are label-for / labelled-by, and NameChanged announces dynamic labels and buttons.",
+    "<b>Non-systemd transport</b>: LibAccessibility's AT-SPI transport moved from sd-bus to dbus-1 through a small compatibility shim, matching the compositor manager.",
+    "<b>Regression tests</b>: run-atspi-test.sh asserts Value, Selection, Table, relations and NameChanged; run-a11y-keyboard-monitor-test.sh covers the compositor half.",
+]))
+story.append(P("Future work", h3))
+story.extend(bullets([
+    "Hierarchical TreeView rows below the top level and Table column headers.",
+    "Richer relations (controller-for, member-of) and an explicit live-region policy.",
+    "A real Orca run against the session, beyond the fake-Orca headless test.",
 ]))
 
 story.append(P("Appendix: role mapping", h2))
