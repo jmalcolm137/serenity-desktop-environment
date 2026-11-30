@@ -8,6 +8,7 @@
 #include <LibGUI/Application.h>
 #include <LibGUI/Button.h>
 #include <LibGUI/ItemListModel.h>
+#include <LibGUI/ListView.h>
 #include <LibGUI/Label.h>
 #include <LibGUI/Slider.h>
 #include <LibGUI/TabWidget.h>
@@ -66,8 +67,14 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
     Vector<String> columns { "A"_string, "B"_string };
     table.set_model(GUI::ItemListModel<ByteString, Vector<Vector<ByteString>>, Vector<String>>::create(rows, columns));
 
+    auto& list = main_widget->add<GUI::ListView>();
+    list.set_relative_rect(20, 488, 200, 90);
+    list.set_selection_mode(GUI::AbstractView::SelectionMode::MultiSelection);
+    Vector<ByteString> items { "red", "green", "blue" };
+    list.set_model(GUI::ItemListModel<ByteString>::create(items));
+
     auto& tabs = main_widget->add<GUI::TabWidget>();
-    tabs.set_relative_rect(20, 488, 340, 110);
+    tabs.set_relative_rect(240, 488, 200, 110);
     tabs.add_tab<GUI::Label>("One"_string);
     tabs.add_tab<GUI::Label>("Two"_string);
 

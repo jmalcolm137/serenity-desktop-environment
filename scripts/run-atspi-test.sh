@@ -103,6 +103,7 @@ if [[ -n "$NAME" ]]; then
         EDITABLE_PATH=""
         VALUE_PATH=""
         SELECTION_PATH=""
+        LIST_SELECTION_PATH=""
         TABLE_PATH=""
         RELATION_PATH=""
         RELATIONS=""
@@ -127,6 +128,10 @@ if [[ -n "$NAME" ]]; then
             if [[ -z "$SELECTION_PATH" ]] && grep -qF "org.a11y.atspi.Selection" <<<"$interfaces" \
                 && grep -qF '(38,)' <<<"$(call "$node" GetRole)"; then
                 SELECTION_PATH="$node"
+            fi
+            if [[ -z "$LIST_SELECTION_PATH" ]] && grep -qF "org.a11y.atspi.Selection" <<<"$interfaces" \
+                && grep -qF '(31,)' <<<"$(call "$node" GetRole)"; then
+                LIST_SELECTION_PATH="$node"
             fi
             if [[ -z "$TABLE_PATH" ]] && grep -qF "org.a11y.atspi.Table" <<<"$interfaces"; then
                 TABLE_PATH="$node"
@@ -178,6 +183,13 @@ if [[ -n "$NAME" ]]; then
             check "the first tab is selected" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' IsChildSelected 0)\""
             check "SelectChild reports success" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' SelectChild 1)\""
             check "the second tab is now selected" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' IsChildSelected 1)\""
+        fi
+
+        check "a list exposes the Selection interface" "[[ -n '$LIST_SELECTION_PATH' ]]"
+        if [[ -n "$LIST_SELECTION_PATH" ]]; then
+            check "SelectChild on the list reports success" "grep -qF '(true,)' <<<\"\$(scall '$LIST_SELECTION_PATH' SelectChild 1)\""
+            check "the second list row is selected" "grep -qF '(true,)' <<<\"\$(scall '$LIST_SELECTION_PATH' IsChildSelected 1)\""
+            check "the list reports one selected child" "grep -qF '(1,)' <<<\"\$(scall '$LIST_SELECTION_PATH' GetNSelectedChildren)\""
         fi
 
         check "a node exposes the Table interface" "[[ -n '$TABLE_PATH' ]]"
