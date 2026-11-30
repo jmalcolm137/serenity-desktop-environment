@@ -120,6 +120,14 @@ set_target_properties(virtual-input-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${
 # `dbus-1` transport (Tools/portal/dbus.h; no GLib/GIO), linking the Lagom
 # userland libraries.
 pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
+
+# A fake screen reader for the compositor's accessibility manager: owns
+# org.gnome.Orca.KeyboardMonitor, calls KeyboardMonitor/PointerLocator, and
+# prints KeyEvent signals. Driven by scripts/run-a11y-keyboard-monitor-test.sh.
+sde_c_tool(a11y-keyboard-monitor-test
+    SOURCES testing/a11y-keyboard-monitor-test.c
+    LIBRARIES PkgConfig::DBUS)
+set_target_properties(a11y-keyboard-monitor-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/a11y-test")
 pkg_check_modules(LIBEIS IMPORTED_TARGET libeis-1.0)
 function(sde_portal_tool name)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;LAGOM;LIBRARIES")

@@ -120,6 +120,9 @@ add_sde_test(libwm-combo-test SOURCE ComboBoxTest.cpp)
 # Accessibility payload: a frame, Text label, Button/Action, and editable text.
 add_sde_test(libwm-accessibility-test SOURCE AccessibilityTest.cpp)
 
+# Accessibility keyboard monitor: a focused window that reports the keys it gets.
+add_sde_test(libwm-keyboard-monitor-test SOURCE KeyboardMonitorTest.cpp)
+
 # Structured fuzzer for the WindowManagerServer protocol (the shell's requests).
 add_sde_test(libwm-wm-fuzz-test SOURCE WindowManagerFuzzTest.cpp)
 

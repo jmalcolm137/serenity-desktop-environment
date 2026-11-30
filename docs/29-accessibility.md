@@ -123,15 +123,46 @@ stays where it is; the magnifier's own "lock location" mode is the app's job.
 
 **Done.** The widget tree is published over a separate `LibAccessibility` library;
 LibGUI only builds the snapshot and receives change notifications. The Linux
-`s-d-bus` backend publishes `Accessible`, `Component`, `Action`, `Text` and
-`EditableText`, and emits `StateChanged` and `TextChanged` under
-`org.a11y.atspi.Event.Object`. The transport is the `dbus-1` bus. The session
-discovers the standard D-Bus-activated `org.a11y.Bus` (at-spi2-core) and exports
-its address to every client before starting the services and the compositor
-(`scripts/sde-accessibility.sh`), so a real login gets accessibility without extra
-setup. An `AT_SPI_BUS_ADDRESS` already in the environment wins, and
-`SDE_ACCESSIBILITY=0` opts out; with no bus, no surface starts and applications
-behave exactly as before.
+`sd-bus` backend publishes `Accessible`, `Component`, `Action`, `Value`,
+`Selection`, `Text` and `EditableText`, and emits `StateChanged` and
+`TextChanged` under `org.a11y.atspi.Event.Object`. The transport is the
+`dbus-1` bus. The session discovers the standard D-Bus-activated `org.a11y.Bus`
+(at-spi2-core) and exports its address to every client before starting the
+services and the compositor (`scripts/sde-accessibility.sh`), so a real login
+gets accessibility without extra setup. An `AT_SPI_BUS_ADDRESS` already in the
+environment wins, and `SDE_ACCESSIBILITY=0` opts out; with no bus, no surface
+starts and applications behave exactly as before.
+
+`Value` covers sliders, scroll bars and progress bars (`GetCurrentValue`,
+`GetMinimumValue`, `GetMaximumValue`, `GetMinimumIncrement`, `SetCurrentValue`).
+`Selection` currently covers tab widgets (selected tab, `SelectChild`,
+`IsChildSelected`, `ClearSelection`); list and table selection needs
+model-backed child nodes, which the snapshot does not materialize yet. Widget
+roles now use the unqualified `class_name()` (`"Button"`, `"Label"`, ...), as
+LibGUI generates it — the old `"GUI::Button"` strings all fell back to `Panel`.
+
+### Wayland keys and the pointer: `org.freedesktop.a11y.Manager`
+
+A Wayland client only sees keys typed into its own windows, so a screen reader
+cannot receive its own keybindings. The compositor therefore serves the
+session-bus object at-spi2-core builds its input device from:
+
+* `org.freedesktop.a11y.KeyboardMonitor` (`GrabKeyboard`, `UngrabKeyboard`,
+  `WatchKeyboard`, `UnwatchKeyboard`, `SetKeyGrabs`, and the `KeyEvent` signal);
+* `org.freedesktop.a11y.PointerLocator` (`QueryPointer` and
+  `PointerPositionChanged`), which Orca uses for mouse review. Serving only the
+  keyboard half makes libatspi give up on the device entirely, so both are
+  implemented.
+
+Only the owner of the well-known name `org.gnome.Orca.KeyboardMonitor` may call
+the methods (the rule GNOME uses). Watched keys are reported and still handled
+normally; grabbed keys are reported to the screen reader and not delivered to
+the app or the compositor's shortcuts. The monitor stands aside while the
+session is locked, and the virtual-terminal switch keys can never be grabbed.
+The compositor uses the reference `dbus-1` library, not sd-bus, so this works on
+a non-systemd host; `scripts/run-a11y-keyboard-monitor-test.sh` drives a fake
+Orca on a private session bus and asserts watching, grabbing, access control and
+`QueryPointer`.
 
 The implementation lives in:
 * `LibAccessibility` (framework) — the node model and Linux AT-SPI transport.

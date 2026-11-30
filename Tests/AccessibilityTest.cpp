@@ -8,6 +8,8 @@
 #include <LibGUI/Application.h>
 #include <LibGUI/Button.h>
 #include <LibGUI/Label.h>
+#include <LibGUI/Slider.h>
+#include <LibGUI/TabWidget.h>
 #include <LibGUI/TextEditor.h>
 #include <LibGUI/Widget.h>
 #include <LibGUI/Window.h>
@@ -23,7 +25,7 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
 
     auto window = GUI::Window::construct();
     window->set_title("Accessibility Test");
-    window->set_rect(200, 100, 400, 300);
+    window->set_rect(200, 100, 400, 460);
 
     auto main_widget = window->set_main_widget<GUI::Widget>();
 
@@ -40,6 +42,16 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
     auto& editor = main_widget->add<GUI::TextEditor>();
     editor.set_relative_rect(20, 110, 340, 150);
     editor.set_text("editable text"sv);
+
+    auto& slider = main_widget->add<GUI::Slider>();
+    slider.set_relative_rect(20, 280, 340, 24);
+    slider.set_range(0, 100);
+    slider.set_value(42);
+
+    auto& tabs = main_widget->add<GUI::TabWidget>();
+    tabs.set_relative_rect(20, 320, 340, 120);
+    tabs.add_tab<GUI::Label>("One"_string);
+    tabs.add_tab<GUI::Label>("Two"_string);
 
     window->show();
     return app->exec();

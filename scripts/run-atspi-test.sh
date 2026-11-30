@@ -71,6 +71,8 @@ call() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRE
 tcall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Text.$method" "$@" 2>&1; }
 acall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Action.$method" "$@" 2>&1; }
 ecall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.EditableText.$method" "$@" 2>&1; }
+vcall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Value.$method" "$@" 2>&1; }
+scall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Selection.$method" "$@" 2>&1; }
 
 NAME=""
 for _ in $(seq 1 40); do
@@ -98,6 +100,8 @@ if [[ -n "$NAME" ]]; then
         TEXT_PATH=""
         ACTION_PATH=""
         EDITABLE_PATH=""
+        VALUE_PATH=""
+        SELECTION_PATH=""
         queue=("$FRAME_PATH")
         while (( ${#queue[@]} > 0 )); do
             node="${queue[0]}"
@@ -111,6 +115,13 @@ if [[ -n "$NAME" ]]; then
             fi
             if [[ -z "$EDITABLE_PATH" ]] && grep -qF "org.a11y.atspi.EditableText" <<<"$interfaces"; then
                 EDITABLE_PATH="$node"
+            fi
+            if [[ -z "$VALUE_PATH" ]] && grep -qF "org.a11y.atspi.Value" <<<"$interfaces" \
+                && grep -qF '(51,)' <<<"$(call "$node" GetRole)"; then
+                VALUE_PATH="$node"
+            fi
+            if [[ -z "$SELECTION_PATH" ]] && grep -qF "org.a11y.atspi.Selection" <<<"$interfaces"; then
+                SELECTION_PATH="$node"
             fi
             while IFS= read -r child; do
                 [[ -n "$child" ]] && queue+=("$child")
@@ -134,6 +145,23 @@ if [[ -n "$NAME" ]]; then
             check "DoAction reports success" "grep -qF '(true,)' <<<\"\$(acall '$ACTION_PATH' DoAction 0)\""
             sleep 0.3
             check "a StateChanged event is emitted" "grep -qF 'StateChanged' '$EVENT_LOG'"
+        fi
+
+        check "a node exposes the Value interface" "[[ -n '$VALUE_PATH' ]]"
+        if [[ -n "$VALUE_PATH" ]]; then
+            check "the slider reports its current value" "grep -qE '\\(42(\\.0+)?,\\)' <<<\"\$(vcall '$VALUE_PATH' GetCurrentValue)\""
+            check "the slider reports its range" "grep -qE '\\(0(\\.0+)?,\\)' <<<\"\$(vcall '$VALUE_PATH' GetMinimumValue)\" && grep -qE '\\(100(\\.0+)?,\\)' <<<\"\$(vcall '$VALUE_PATH' GetMaximumValue)\""
+            check "the slider reports a minimum increment" "grep -qE '\\([0-9]+(\\.[0-9]+)?,\\)' <<<\"\$(vcall '$VALUE_PATH' GetMinimumIncrement)\""
+            check "SetCurrentValue reports success" "grep -qF '(true,)' <<<\"\$(vcall '$VALUE_PATH' SetCurrentValue 77)\""
+            check "the slider reflects the new value" "grep -qE '\\(77(\\.0+)?,\\)' <<<\"\$(vcall '$VALUE_PATH' GetCurrentValue)\""
+        fi
+
+        check "a node exposes the Selection interface" "[[ -n '$SELECTION_PATH' ]]"
+        if [[ -n "$SELECTION_PATH" ]]; then
+            check "the tab widget has one selected child" "grep -qF '(1,)' <<<\"\$(scall '$SELECTION_PATH' GetNSelectedChildren)\""
+            check "the first tab is selected" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' IsChildSelected 0)\""
+            check "SelectChild reports success" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' SelectChild 1)\""
+            check "the second tab is now selected" "grep -qF '(true,)' <<<\"\$(scall '$SELECTION_PATH' IsChildSelected 1)\""
         fi
 
         check "a node exposes the EditableText interface" "[[ -n '$EDITABLE_PATH' ]]"

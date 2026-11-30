@@ -17,6 +17,7 @@
 #include "WindowManager.h"
 #include "WindowMenu.h"
 #include "WindowSwitcher.h"
+#include "accessibility/A11yManager.h"
 
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
@@ -292,6 +293,22 @@ void keyboard_key(wl_listener* listener, void* data)
                 dbgln("WindowServer: sticky keys applied (mask {:#x})", keyboard->sticky_mask);
             }
         }
+    }
+
+    // R5 accessibility: the at-spi2-core a11y manager sees the key after the
+    // compositor's accessibility features (sticky keys above) and before its own
+    // shortcuts and the focused app. A grabbed key is reported to the screen
+    // reader and goes no further; a watched one is reported and still handled.
+    {
+        A11y::KeyEvent a11y_event {
+            .pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED,
+            .state = xkb_state_serialize_mods(xkb_state, XKB_STATE_MODS_EFFECTIVE),
+            .keysym = static_cast<u32>(xkb_state_key_get_one_sym(xkb_state, keycode)),
+            .unichar = xkb_state_key_get_utf32(xkb_state, keycode),
+            .keycode = static_cast<u16>(keycode),
+        };
+        if (A11y::handle_key(a11y_event, session_locked(server)) == A11y::Disposition::Grab)
+            return;
     }
 
     if (!InputMethod::handle_modifiers(server, keyboard->keyboard))

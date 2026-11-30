@@ -32,6 +32,9 @@ pkg_check_modules(PIXMAN REQUIRED pixman-1)
 # implementation via libeis. Optional: a build without libeis simply does not
 # offer the serenity_input_capture protocol.
 pkg_check_modules(LIBEIS libeis-1.0)
+# R5 accessibility: the session-bus a11y manager (org.freedesktop.a11y.Manager).
+# dbus-1, not sd-bus, so the compositor still builds on a non-systemd host.
+pkg_check_modules(DBUS REQUIRED dbus-1)
 
 # Serenity userland libraries from the libgui-wayland build.
 foreach(_lib ak coreminimal corebasic core gfx unicode ipc compress crypto riff textcodec filesystem url threading main)
@@ -179,6 +182,10 @@ add_executable(WindowServer
     src/input/Pointer.cpp
     src/input/Tablet.cpp
     src/input/VirtualInput.cpp
+    # Accessibility manager (KeyboardMonitor/PointerLocator for at-spi2-core).
+    src/accessibility/A11yManager.cpp
+    # The small AK-side dbus-1 service layer (shared with the portals).
+    "${CMAKE_SOURCE_DIR}/Tools/portal/dbus.cpp"
     # Shell protocols and window management (XDG, XWayland, layer-shell, WMS).
     src/shell/LayerShell.cpp
     src/shell/SerenityWindow.cpp
@@ -225,11 +232,13 @@ target_include_directories(WindowServer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chrome"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/output"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/session"
+    "${CMAKE_SOURCE_DIR}/Tools"
     ${WLROOTS_INCLUDE_DIRS}
     ${WAYLAND_SERVER_INCLUDE_DIRS}
     ${XKBCOMMON_INCLUDE_DIRS}
     ${DRM_INCLUDE_DIRS}
     ${LIBINPUT_INCLUDE_DIRS}
+    ${DBUS_INCLUDE_DIRS}
     ${XCB_INCLUDE_DIRS}
     ${XCB_EWMH_INCLUDE_DIRS}
     "${SERENITY_SRC}"
@@ -263,6 +272,7 @@ target_link_libraries(WindowServer PRIVATE
     ${XKBCOMMON_LIBRARIES}
     ${DRM_LIBRARIES}
     ${LIBINPUT_LIBRARIES}
+    ${DBUS_LIBRARIES}
     ${XCB_LIBRARIES}
     ${XCB_EWMH_LIBRARIES}
     ${PIXMAN_LIBRARIES}

@@ -16,6 +16,7 @@
 #include "WindowManager.h"
 #include "WindowMenu.h"
 #include "WindowSwitcher.h"
+#include "accessibility/A11yManager.h"
 #include "XWayland.h"
 #include "XWaylandFrame.h"
 #include "XdgShell.h"
@@ -377,6 +378,7 @@ static void cursor_motion(wl_listener* listener, void* data)
     server = wl_container_of(listener, server, pointer.motion);
     auto* event = static_cast<wlr_pointer_motion_event*>(data);
     wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
+    A11y::pointer_moved();
     // R5: relative-pointer clients (games) get the raw relative motion. The time
     // is in microseconds (wl_pointer uses milliseconds).
     if (server->pointer.relative_pointer_manager)
@@ -399,6 +401,7 @@ static void cursor_motion_absolute(wl_listener* listener, void* data)
     server = wl_container_of(listener, server, pointer.motion_absolute);
     auto* event = static_cast<wlr_pointer_motion_absolute_event*>(data);
     wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
+    A11y::pointer_moved();
     move_cursor_highlight(*server);
     // The switcher grabs the pointer while it is open.
     if (WindowSwitcher::handle_pointer_motion(*server, server->cursor->x, server->cursor->y)) {

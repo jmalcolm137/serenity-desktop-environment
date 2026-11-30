@@ -38,6 +38,7 @@
 #include "WindowSwitcher.h"
 #include "XWayland.h"
 #include "XWaylandFrame.h"
+#include "accessibility/A11yManager.h"
 #include "XdgShell.h"
 #include "XdgToplevelDrag.h"
 
@@ -249,6 +250,7 @@ static ErrorOr<void> initialize(Server& server)
     initialize_input_devices(server);
     initialize_pointer(server);
     initialize_input_observation(server);
+    A11y::initialize(server);
     initialize_tablet(server);
     initialize_drag_and_drop(server);
     initialize_xdg_toplevel_drag(server);
@@ -340,6 +342,7 @@ static void finish(Server& server)
 {
     wl_display_destroy_clients(server.display);
 
+    A11y::finish();
     InputMethod::finish(server);
     finish_xwayland(server);
     finish_drag_and_drop(server);

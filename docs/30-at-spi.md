@@ -59,7 +59,8 @@ object model is ours.
 
 ## The mapping
 
-Roles, from the widget classes the SDE actually uses:
+Roles, from the widget classes the SDE actually uses (`class_name()` returns the
+unqualified name LibGUI generates, e.g. `"Button"`):
 
 | LibGUI | AT-SPI role |
 | --- | --- |
@@ -71,7 +72,7 @@ Roles, from the widget classes the SDE actually uses:
 | `GUI::TextBox`, `GUI::PasswordBox` | entry |
 | `GUI::ComboBox` | combo box |
 | `GUI::Slider` | slider (`Value`) |
-| `GUI::ScrollBar` | scroll bar (`Value`) |
+| `GUI::Scrollbar` | scroll bar (`Value`) |
 | `GUI::ListView`, `GUI::TreeView`, `GUI::TableView` | list / tree table / table |
 | `GUI::TabWidget` | page tab list |
 | `GUI::Menu` | menu; `GUI::MenuItem` → menu item |
@@ -104,7 +105,32 @@ maintains for the app's own widgets.
 
 All four steps are implemented. The headless test
 (`scripts/run-atspi-test.sh`) covers the read-only tree, Component extents, Action,
-Text, EditableText, `StateChanged` and `TextChanged`.
+Value, Selection, Text, EditableText, `StateChanged` and `TextChanged`.
+
+`Value` is exposed for `GUI::Slider`, `GUI::Scrollbar` and `GUI::Progressbar`.
+`Selection` is exposed for `GUI::TabWidget`; list/table selection needs
+model-backed child nodes that the snapshot does not create yet. A `Table`
+interface and relations/live regions remain open items.
+
+## The compositor's half: Wayland keys and mouse review
+
+AT-SPI's application tree is not enough for a screen reader on Wayland: an app
+only receives the keys typed into its own windows. at-spi2-core asks the
+compositor for a device through the session-bus name
+`org.freedesktop.a11y.Manager` at `/org/freedesktop/a11y/Manager`:
+
+* `org.freedesktop.a11y.KeyboardMonitor` — `GrabKeyboard`, `UngrabKeyboard`,
+  `WatchKeyboard`, `UnwatchKeyboard`, `SetKeyGrabs(au modifiers, a(uu)
+  keystrokes)`, and the directed `KeyEvent(b released, u state, u keysym, u
+  unichar, q keycode)` signal;
+* `org.freedesktop.a11y.PointerLocator` — `QueryPointer() -> (a{sv} app_data,
+  d rel_x, d rel_y)` and `PointerPositionChanged`.
+
+Only the owner of `org.gnome.Orca.KeyboardMonitor` may call the methods. The
+compositor implements this in `Services/WindowServer/src/accessibility` over
+`dbus-1`, so it does not add a systemd dependency. `scripts/run-a11y-keyboard-monitor-test.sh`
+covers watching, per-keystroke grabbing, denial without the Orca name, and
+`QueryPointer`.
 
 ## Failure is normal
 
