@@ -58,7 +58,10 @@ ACCESSDIALOG="$RUNTIME/accessdialog.sh"
 cat > "$ACCESSDIALOG" <<EOF
 #!/usr/bin/env bash
 # A dialog that can be made slow, to prove the backend keeps serving other portal
-# calls while it is open (docs/15 §6.6).
+# calls while it is open (docs/15 §6.6), or made to hang, to prove that closing
+# the request closes the dialog (exec: the pid in the file owns the stdout pipe).
+echo \$\$ > "$RUNTIME/accessdialog.pid"
+[[ -f "$RUNTIME/hang-dialog" ]] && exec sleep 30
 [[ -f "$RUNTIME/slow-dialog" ]] && sleep 2
 echo 0
 EOF
@@ -289,6 +292,43 @@ fi
 wait "$slow_pid" 2>/dev/null || true
 check "uint32 0" "$(cat "$RUNTIME/slow-access.out" 2>/dev/null || echo '(no reply)')"
 rm -f "$RUNTIME/slow-dialog"
+
+echo "=== closing a request closes its dialog ==="
+# xdg-desktop-portal closes the request handle when the application that asked
+# goes away. The backend must close the helper with it, instead of leaving the
+# prompt (and its process) waiting for an answer nobody will give.
+touch "$RUNTIME/hang-dialog"
+CLOSE_HANDLE="/org/freedesktop/portal/desktop/request/portal_test/3"
+call org.freedesktop.impl.portal.Access.AccessDialog "$CLOSE_HANDLE" org.example.Gone "" "T" "S" "B" "{}" > "$RUNTIME/close-access.out" 2>&1 &
+close_call_pid=$!
+for _ in $(seq 1 50); do [[ -s "$RUNTIME/accessdialog.pid" ]] && break; sleep 0.05; done
+dialog_pid="$(cat "$RUNTIME/accessdialog.pid" 2>/dev/null || true)"
+start_ns="$(date +%s%N)"
+close_reply="$(gdbus call --session --dest "$DEST" --object-path "$CLOSE_HANDLE" --method org.freedesktop.impl.portal.Request.Close 2>&1)"
+close_ms=$(( ($(date +%s%N) - start_ns) / 1000000 ))
+check "()" "$close_reply"
+# The reply to AccessDialog must arrive without waiting for the 30 s sleep.
+for _ in $(seq 1 100); do kill -0 "$close_call_pid" 2>/dev/null || break; sleep 0.05; done
+if kill -0 "$close_call_pid" 2>/dev/null; then
+    echo "  FAIL: AccessDialog did not answer after Request.Close"
+    kill "$close_call_pid" 2>/dev/null || true
+    fail=1
+fi
+wait "$close_call_pid" 2>/dev/null || true
+check "uint32 1" "$(cat "$RUNTIME/close-access.out" 2>/dev/null || echo '(no reply)')"
+if [[ -n "$dialog_pid" ]] && ! kill -0 "$dialog_pid" 2>/dev/null; then
+    echo "  ok: the dialog process ($dialog_pid) was closed"
+else
+    echo "  FAIL: the dialog process (${dialog_pid:-unknown}) survived Request.Close"
+    fail=1
+fi
+if [ "$close_ms" -lt 1000 ]; then
+    echo "  ok: Request.Close was answered in ${close_ms}ms"
+else
+    echo "  FAIL: Request.Close took ${close_ms}ms"
+    fail=1
+fi
+rm -f "$RUNTIME/hang-dialog" "$RUNTIME/accessdialog.pid"
 
 echo "=== backend declaration ==="
 portals_conf="$SDE_ROOT/Base/xdg-desktop-portal/portals.conf"

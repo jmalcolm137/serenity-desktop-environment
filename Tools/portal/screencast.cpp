@@ -1729,7 +1729,7 @@ static void handle_screencast(Portal::MethodCall& call)
             // handle and re-look it up rather than hold the pointer across the gap.
             auto pending = call.take();
             auto label_count = labels.size();
-            Portal::run_command_async(move(chooser_arguments), [pending, session_handle, label_count, windows = move(windows)](Optional<ByteString> output) {
+            call.run_helper(move(chooser_arguments), [pending, session_handle, label_count, windows = move(windows)](Optional<ByteString> output) {
                 struct session* session = find_session(session_handle);
                 if (session) {
                     // Label 0 is the entire screen; label n is the n-th open window.

@@ -151,22 +151,21 @@ void release_inhibition(Inhibition& inhibition)
     inhibition.logind_fds.clear();
 }
 
-// org.freedesktop.impl.portal.Request.Close: the caller is done inhibiting.
-void handle_close(Portal::MethodCall& call)
+// org.freedesktop.impl.portal.Request.Close: the caller is done inhibiting (or
+// it went away). Registered per handle with the service.
+void release_inhibition_by_handle(ByteString const& handle)
 {
-    // The request object lives at the call's own path.
     for (size_t i = 0; i < inhibitions().size(); ++i) {
-        if (inhibitions()[i]->handle != call.path())
+        if (inhibitions()[i]->handle != handle)
             continue;
         release_inhibition(*inhibitions()[i]);
-        dbgln("inhibit: released '{}'", inhibitions()[i]->handle);
-        if (s_service)
-            s_service->remove_object_path(inhibitions()[i]->handle);
+        dbgln("inhibit: released '{}'", handle);
         inhibitions().remove(i);
         break;
     }
+    if (s_service)
+        s_service->remove_object_path(handle);
     run_seam();
-    call.reply();
 }
 
 void handle_inhibit(Portal::MethodCall& call)
@@ -193,8 +192,10 @@ void handle_inhibit(Portal::MethodCall& call)
             inhibition->logind_fds.append(fd);
     }
     auto const logind_count = inhibition->logind_fds.size();
-    if (s_service)
+    if (s_service) {
         s_service->add_object_path(handle);
+        s_service->add_request_close_handler(handle, [handle] { release_inhibition_by_handle(handle); });
+    }
     inhibitions().append(move(inhibition));
     run_seam();
     dbgln("inhibit: '{}' flags {} ({} logind inhibitor(s), {} live)", handle, flags, logind_count, inhibitions().size());
@@ -230,16 +231,14 @@ void Inhibit::register_interface(Portal::Service& service)
         Vector<ByteString> { "version"sv },
         Portal::interface_introspection_xml(inhibit_interface).value_or(StringView {}));
 
-    // The request objects the inhibitions are exported as. Dispatch is by
-    // interface, so this serves a Close call on any request path.
+    // The request objects the inhibitions are exported as. Close itself is
+    // dispatched centrally by the Service (it can have several handlers per path);
+    // this registration is what makes Properties.GetAll find the interface, which
+    // is how xdg-desktop-portal discovers the request object before closing it.
     service.register_interface(
         request_interface.to_byte_string(),
         [](Portal::MethodCall& call) {
-            if (call.member() == "Close"sv) {
-                handle_close(call);
-                return;
-            }
-            call.reply_error(Portal::ErrorName::UnknownMethod, "unknown method"sv);
+            call.reply_error(Portal::ErrorName::UnknownMethod, "unknown Request method"sv);
         },
         {},
         {},

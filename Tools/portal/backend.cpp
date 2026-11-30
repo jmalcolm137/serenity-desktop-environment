@@ -153,7 +153,6 @@ bool feed_fd_to_shell(int fd, ByteString const& command)
 // The host helpers live in host.cpp, shared with the other portal modules.
 using Portal::environment;
 using Portal::run_command;
-using Portal::run_command_async;
 using Portal::runtime_dir;
 using Portal::spawn_async;
 using Portal::state_file;
@@ -415,7 +414,7 @@ void handle_appchooser(Portal::MethodCall& call)
     auto chooser = environment("SDE_PORTAL_APP_CHOOSER"sv);
     if (count > 0 && chooser.has_value() && !chooser->is_empty()) {
         auto arguments = Vector<ByteString> { chooser.value(), "-t", ByteString { "Choose an Application" }, "-c", joined.to_byte_string() };
-        run_command_async(move(arguments), [reply_with](Optional<ByteString> output) mutable {
+        call.run_helper(move(arguments), [reply_with](Optional<ByteString> output) mutable {
             reply_with(output.has_value() ? output->to_number<int>().value_or(-1) : -1);
         });
         return;
@@ -727,7 +726,7 @@ void handle_filechooser(Portal::MethodCall& call)
         pending->reply_response(response, results);
     };
 
-    run_command_async(move(arguments), [reply_with](Optional<ByteString> output) {
+    call.run_helper(move(arguments), [reply_with](Optional<ByteString> output) {
         reply_with(output.has_value() ? output.value() : ByteString {}, !output.has_value());
     });
 }
@@ -820,7 +819,7 @@ void handle_screenshot(Portal::MethodCall& call)
                 // The area selector is a LibGUI app the user drags: run it without
                 // blocking the backend (docs/15 §6.6).
                 auto pending = call.take();
-                run_command_async({ overlay.value(), "-i", path }, [pending, path, runtime](Optional<ByteString> output) {
+                call.run_helper({ overlay.value(), "-i", path }, [pending, path, runtime](Optional<ByteString> output) {
                     int x = 0;
                     int y = 0;
                     int w = 0;
@@ -873,7 +872,7 @@ void handle_screenshot(Portal::MethodCall& call)
     // The colour picker is a LibGUI app the user clicks: run it without blocking
     // the backend (docs/15 §6.6).
     auto pending = call.take();
-    run_command_async({ picker.value(), "-i", path }, [pending, path](Optional<ByteString> output) {
+    call.run_helper({ picker.value(), "-i", path }, [pending, path](Optional<ByteString> output) {
         int px = -1;
         int py = -1;
         if (output.has_value()) {
@@ -948,7 +947,7 @@ void handle_print(Portal::MethodCall& call)
         }
 
         auto arguments = Vector<ByteString> { dialog.value(), "-t", title.is_empty() ? ByteString { "Print" } : title, "-p", printers };
-        run_command_async(move(arguments), [reply_with](Optional<ByteString> output) {
+        call.run_helper(move(arguments), [reply_with](Optional<ByteString> output) {
             ByteString printer;
             u32 copies = 1;
             u32 response = response_cancelled;
@@ -1155,9 +1154,11 @@ void handle_access(Portal::MethodCall& call)
     }
 
     // The dialog is user-interactive: run it without blocking the backend, and
-    // reply when it closes (docs/15 §6.6).
+    // reply when it closes (docs/15 §6.6). run_helper ties it to the request
+    // handle, so xdg-desktop-portal closing that handle (the application exited)
+    // closes the prompt instead of leaving it -- and its helper process -- open.
     auto pending = call.take();
-    run_command_async({ dialog.value(), "-t", title.is_empty() ? ByteString { "Allow this request?" } : title, "-s", subtitle, "-b", body },
+    call.run_helper({ dialog.value(), "-t", title.is_empty() ? ByteString { "Allow this request?" } : title, "-s", subtitle, "-b", body },
         [pending](Optional<ByteString> output) {
             u32 response = response_cancelled;
             if (output.has_value())

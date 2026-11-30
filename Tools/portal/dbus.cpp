@@ -6,6 +6,8 @@
 
 #include "dbus.h"
 
+#include "host.h"
+
 #include <AK/StringBuilder.h>
 #include <AK/Vector.h>
 
@@ -818,6 +820,100 @@ bool Service::owns_path(StringView path) const
     return false;
 }
 
+namespace {
+
+// One running helper and the request handle it answers. Shared between the
+// helper's completion callback and the request-close handler, so whichever
+// happens first retires the other.
+struct HelperRequest : public RefCounted<HelperRequest> {
+    RefPtr<AsyncCommandHandle> command;
+    ByteString handle;
+    u64 close_handler { 0 };
+    bool finished { false };
+    bool cancelled { false };
+};
+
+}
+
+void MethodCall::run_helper(Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done)
+{
+    if (!m_service) {
+        // Not dispatched by a Service (a test, or a call taken out of band):
+        // run it without the request lifetime.
+        (void)run_command_async(move(arguments), move(on_done));
+        return;
+    }
+    m_service->run_helper_for(*this, move(arguments), move(on_done));
+}
+
+void Service::run_helper_for(MethodCall& call, Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done)
+{
+    // The request handle is the first argument of every impl portal dialog. The
+    // caller (xdg-desktop-portal) closes it when the application exits.
+    auto handle = call.object_path_argument(0);
+    auto request = adopt_ref(*new HelperRequest);
+    request->handle = handle;
+    if (!handle.is_empty())
+        add_object_path(handle);
+
+    request->command = run_command_async(move(arguments),
+        [request, on_done = move(on_done), service = this](Optional<ByteString> output) mutable {
+            request->finished = true;
+            if (request->close_handler)
+                service->remove_request_close_handler(request->close_handler);
+            if (!request->handle.is_empty())
+                service->remove_object_path(request->handle);
+            on_done(request->cancelled ? Optional<ByteString> {} : output);
+        });
+
+    if (!request->finished && !handle.is_empty()) {
+        request->close_handler = add_request_close_handler(handle, [request] {
+            if (request->finished)
+                return;
+            request->cancelled = true;
+            request->command->terminate();
+        });
+    }
+}
+
+u64 Service::add_request_close_handler(ByteString path, Function<void()> handler)
+{
+    auto id = m_next_request_close_handler_id++;
+    m_request_close_handlers.append({ id, move(path), move(handler) });
+    return id;
+}
+
+void Service::remove_request_close_handler(u64 id)
+{
+    for (size_t i = 0; i < m_request_close_handlers.size(); ++i) {
+        if (m_request_close_handlers[i].id == id) {
+            m_request_close_handlers.remove(i);
+            return;
+        }
+    }
+}
+
+void Service::handle_request_close(MethodCall& call)
+{
+    // Copy the path: a handler may remove the request and its object path.
+    ByteString path = call.path();
+    Vector<Function<void()>> handlers;
+    for (size_t i = 0; i < m_request_close_handlers.size();) {
+        if (m_request_close_handlers[i].path == path) {
+            handlers.append(move(m_request_close_handlers[i].handler));
+            m_request_close_handlers.remove(i);
+        } else {
+            ++i;
+        }
+    }
+
+    // Answer first: the handlers reply to their own deferred calls, and a caller
+    // that is already gone does not need the reply to arrive first.
+    call.reply();
+    for (auto& handler : handlers)
+        handler();
+}
+
 DBusHandlerResult Service::filter(DBusConnection*, DBusMessage* message, void* user_data)
 {
     auto* service = static_cast<Service*>(user_data);
@@ -835,6 +931,7 @@ DBusHandlerResult Service::filter(DBusConnection*, DBusMessage* message, void* u
 void Service::handle_message(DBusMessage* message)
 {
     MethodCall call { m_connection, message };
+    call.m_service = this;
     auto const& interface = call.interface();
 
     if (interface == "org.freedesktop.DBus.Peer"sv) {
@@ -853,6 +950,19 @@ void Service::handle_message(DBusMessage* message)
             return;
         }
         call.reply_error(ErrorName::UnknownMethod, "unknown Introspectable method"sv);
+        return;
+    }
+
+    // Request.Close is the caller cancelling a portal request (the usual case is
+    // the application's connection going away). Handle it centrally: several
+    // things may be waiting on one handle path, and the Request interface itself
+    // only exists for introspection/properties.
+    if (interface == "org.freedesktop.impl.portal.Request"sv) {
+        if (call.member() == "Close"sv) {
+            handle_request_close(call);
+            return;
+        }
+        call.reply_error(ErrorName::UnknownMethod, "unknown Request method"sv);
         return;
     }
 

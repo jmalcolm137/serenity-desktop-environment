@@ -430,6 +430,19 @@ not grow it** beyond `SDE_PERF_RSS_GROWTH_KB` (default 4 MB). Measured growth: 0
   `scripts/run-idle-test.sh` kills a private compositor and asserts the daemon
   exits 1 and does not spin; `ulimit -t 2` makes a regression fail fast instead
   of hanging the job.
+- **A closed request closes its dialog.** Every impl-portal dialog now runs
+  through `MethodCall::run_helper()` (`Tools/portal/dbus.cpp`), which exports the
+  request handle the caller named and registers a
+  `org.freedesktop.impl.portal.Request.Close` handler for it. That is the
+  protocol's cancellation path: `xdg-desktop-portal` closes the handle when the
+  application that asked goes away (its `XdpRequestDex` close chain), and
+  exporting the path is also what lets the frontend discover the request object
+  and arm that chain in the first place. The backend now terminates the helper
+  (SIGTERM) and answers the deferred call as `cancelled`; before, the prompt
+  (and its ~23 MB process) waited forever for an answer nobody would give — four
+  were left behind by one test run. `scripts/run-portal-test.sh` starts a dialog
+  that deliberately hangs (`exec sleep 30`), closes its request, and asserts the
+  reply is `cancelled`, arrives in ~13 ms, and the helper process is gone.
 - **A presented window is mapped once.** `set_window_backing_store()` used to
   `dup()` and `mmap()` the whole backing store on every present, wrap it in a
   `Gfx::Bitmap`, and drop the previous one on the next present — an fd, a full
@@ -514,10 +527,3 @@ watch -n1 cat /tmp/sde-perf
   the CPU by LibGUI/LibGfx; the frame budget measures the *compositor's* share, so
   a slow client shows up as a low frame rate rather than as frame time. Client
   *memory* is metered (above), but a client's own CPU time is not.
-- **An abandoned permission prompt is not reaped.** `handle_access()` in
-  `Tools/portal/backend.cpp` spawns `AccessDialog` and replies when that process
-  exits; if the requesting app disconnects first (a crashed client, or a test
-  that asked for a screen capture and exited), the dialog stays until someone
-  answers it. Four prompts left behind by a test run were still resident five
-  minutes later at ~23 MB RSS each. The fix is to watch the caller's bus name
-  (`MethodCall::sender()`) and close the dialog when it vanishes.

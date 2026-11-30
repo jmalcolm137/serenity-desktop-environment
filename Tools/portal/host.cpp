@@ -23,6 +23,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -109,7 +110,7 @@ namespace {
 // life, so the notifier callback always has a valid object, and released a turn
 // after the callback (destroying a notifier from inside its own dispatch is not
 // safe).
-struct AsyncCommand {
+struct AsyncCommand final : public AsyncCommandHandle {
     explicit AsyncCommand(Core::Process&& process)
         : process(move(process))
     {
@@ -123,6 +124,23 @@ struct AsyncCommand {
     StringBuilder buffer;
     int read_fd { -1 };
     int pid_fd { -1 };
+    bool terminated { false };
+    bool completed { false };
+
+    // Send the helper SIGTERM and let its pipe hit EOF: the normal completion
+    // path then delivers a null result and reaps it. Don't close the read end
+    // here, so a helper that is mid-write cannot turn the kill into a signal.
+    void terminate() override
+    {
+        // The pid may already have been reaped (and possibly reused) after the
+        // helper finished, so only signal a command that is still waiting.
+        if (terminated || completed)
+            return;
+        terminated = true;
+        auto pid = process.pid();
+        if (pid > 0)
+            ::kill(pid, SIGTERM);
+    }
 
     ~AsyncCommand()
     {
@@ -133,9 +151,20 @@ struct AsyncCommand {
     }
 };
 
-Vector<NonnullOwnPtr<AsyncCommand>>& running_commands()
+// The handle returned when there is nothing to terminate (the helper never
+// started, or it already finished).
+struct FinishedCommand final : public AsyncCommandHandle {
+    void terminate() override { }
+};
+
+NonnullRefPtr<AsyncCommandHandle> finished_command()
 {
-    static Vector<NonnullOwnPtr<AsyncCommand>> commands;
+    return adopt_ref(*new FinishedCommand);
+}
+
+Vector<NonnullRefPtr<AsyncCommand>>& running_commands()
+{
+    static Vector<NonnullRefPtr<AsyncCommand>> commands;
     return commands;
 }
 
@@ -232,6 +261,7 @@ void async_command_readable(AsyncCommand& command)
     }
 
     auto output = Optional<ByteString> { command.buffer.string_view().trim_whitespace().to_byte_string() };
+    command.completed = true;
     auto on_done = move(command.on_done);
     on_done(output);
 
@@ -240,11 +270,11 @@ void async_command_readable(AsyncCommand& command)
 
 }
 
-void run_command_async(Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done)
+NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done)
 {
     if (arguments.is_empty()) {
         on_done(Optional<ByteString> {});
-        return;
+        return finished_command();
     }
 
     Vector<ByteString> child_arguments;
@@ -261,7 +291,7 @@ void run_command_async(Vector<ByteString> arguments, Function<void(Optional<Byte
     auto pipe = Core::System::pipe2(O_CLOEXEC | O_NONBLOCK);
     if (pipe.is_error()) {
         on_done(Optional<ByteString> {});
-        return;
+        return finished_command();
     }
     int read_fd = pipe.value()[0];
     int write_fd = pipe.value()[1];
@@ -273,16 +303,17 @@ void run_command_async(Vector<ByteString> arguments, Function<void(Optional<Byte
     if (process.is_error()) {
         ::close(read_fd);
         on_done(Optional<ByteString> {});
-        return;
+        return finished_command();
     }
 
-    auto command = make<AsyncCommand>(process.release_value());
+    auto command = adopt_ref(*new AsyncCommand(process.release_value()));
     command->on_done = move(on_done);
     command->read_fd = read_fd;
     auto* command_pointer = command.ptr();
     command->notifier = Core::Notifier::construct(read_fd, Core::Notifier::Type::Read);
     command->notifier->on_activation = [command_pointer] { async_command_readable(*command_pointer); };
-    running_commands().append(move(command));
+    running_commands().append(command);
+    return command;
 }
 
 ErrorOr<void> spawn_async(Vector<ByteString> const& arguments)

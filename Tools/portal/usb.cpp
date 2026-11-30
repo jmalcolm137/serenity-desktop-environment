@@ -240,7 +240,7 @@ void handle_acquire_devices(Portal::MethodCall& call)
     // The permission prompt is user-interactive: ask it without blocking the
     // backend (docs/15 §6.6), then reply from the continuation.
     auto arguments = Vector<ByteString> { dialog.value(), "-t", ByteString { "Allow USB access?" }, "-s", app_id, "-b", list.to_byte_string() };
-    Portal::run_command_async(move(arguments), [pending, requested = move(requested), app_id, policy](Optional<ByteString> output) {
+    call.run_helper(move(arguments), [pending, requested = move(requested), app_id, policy](Optional<ByteString> output) {
         bool granted = output.has_value() && output->to_number<int>().value_or(1) == 0;
         if (granted) {
             for (auto const& device : requested)

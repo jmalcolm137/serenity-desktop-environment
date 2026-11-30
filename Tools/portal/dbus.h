@@ -155,6 +155,7 @@ using Dictionary = Value::Dictionary;
 // Defined after MethodCall (a call can be taken from its handler, see
 // MethodCall::take()).
 class DeferredReply;
+class Service;
 
 // An incoming method call: the parsed arguments plus reply helpers.
 class MethodCall {
@@ -169,6 +170,14 @@ public:
     Value const* argument(size_t index) const;
     ByteString string_argument(size_t index) const;
     ByteString object_path_argument(size_t index) const;
+
+    // Run an interactive helper (a dialog) for this request and deliver its
+    // trimmed stdout when it exits. The helper is tied to the request handle the
+    // call's caller named (the first argument): if that caller closes the handle
+    // first -- normally because the application that asked went away -- the
+    // helper is terminated and `on_done` receives no output. `on_done` must
+    // therefore answer "cancelled" on a null result.
+    void run_helper(Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done);
 
     // The handler will finish asynchronously (an external helper is running): take
     // the call so it outlives the handler, and reply through the returned handle.
@@ -193,6 +202,7 @@ private:
 
     DBusConnection* m_connection { nullptr };
     DBusMessage* m_message { nullptr };
+    Service* m_service { nullptr };
     ByteString m_interface;
     ByteString m_member;
     ByteString m_path;
@@ -287,7 +297,21 @@ public:
     // service's own path.
     void emit_signal_on(StringView path, StringView interface, StringView name, Vector<Value> const& arguments = {});
 
+    // org.freedesktop.impl.portal.Request.Close: the caller is done with the
+    // request at `path` (it disconnected, or no longer wants the operation).
+    // Every handler registered for that path runs once, then the Close is
+    // answered. Multiple handlers may share a path: one request path can carry
+    // both a capture and the permission prompt it caused. Returns an id for
+    // remove_request_close_handler().
+    //
+    // The add/remove pair is also the path's lifetime: pair every
+    // add_object_path(path) with a handler, and remove the path from it.
+    u64 add_request_close_handler(ByteString path, Function<void()> handler);
+    void remove_request_close_handler(u64 id);
+
 private:
+    friend class MethodCall;
+
     Service(DBusConnection*, ByteString bus_name, ByteString object_path);
 
     struct Interface {
@@ -298,10 +322,18 @@ private:
         StringView introspection_xml;
     };
 
+    struct RequestCloseHandler {
+        u64 id { 0 };
+        ByteString path;
+        Function<void()> handler;
+    };
+
     static DBusHandlerResult filter(DBusConnection*, DBusMessage*, void*);
     void on_socket_readable();
     void handle_message(DBusMessage*);
     void handle_introspect(MethodCall&);
+    void handle_request_close(MethodCall&);
+    void run_helper_for(MethodCall&, Vector<ByteString>, Function<void(Optional<ByteString>)>);
 
     Interface* interface_named(StringView name);
     bool owns_path(StringView path) const;
@@ -311,6 +343,8 @@ private:
     ByteString m_object_path;
     Vector<ByteString> m_object_paths;
     Vector<Interface> m_interfaces;
+    Vector<RequestCloseHandler> m_request_close_handlers;
+    u64 m_next_request_close_handler_id { 1 };
     RefPtr<Core::Notifier> m_notifier;
 };
 
