@@ -101,9 +101,12 @@ void observer_handle_cursor_frame(wl_listener* listener, void*)
     if (!surface_global_origin(*server, surface, &origin_x, &origin_y))
         return;
 
-    int const scale = max(surface->current.scale, 1);
-    double const width = static_cast<double>(surface->current.width) / scale;
-    double const height = static_cast<double>(surface->current.height) / scale;
+    // wlr_surface_state.width/height are already in surface-local (logical)
+    // coordinates: wlroots divides the buffer size by the surface scale when it
+    // commits it. Dividing again by the scale would shrink the divisor at HiDPI
+    // (2x made the reported offset twice the real one), so use them as-is.
+    double const width = static_cast<double>(surface->current.width);
+    double const height = static_cast<double>(surface->current.height);
     if (width <= 0 || height <= 0)
         return;
 

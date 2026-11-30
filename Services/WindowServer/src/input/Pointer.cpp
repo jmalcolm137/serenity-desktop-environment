@@ -867,9 +867,11 @@ static void pointer_warp_warp(wl_client*, wl_resource* resource, wl_resource* su
     if (server->seat->pointer_state.focused_surface != surface && server->pointer.grab_surface != surface)
         return;
 
-    int const scale = max(surface->current.scale, 1);
-    double const width = static_cast<double>(surface->current.width) / scale;
-    double const height = static_cast<double>(surface->current.height) / scale;
+    // surface->current.width/height are surface-local (logical) coordinates;
+    // the buffer scale has already been applied by wlroots. (Dividing again
+    // shrank the valid region at 2x and rejected warps in the far half.)
+    double const width = static_cast<double>(surface->current.width);
+    double const height = static_cast<double>(surface->current.height);
     double const local_x = wl_fixed_to_double(x);
     double const local_y = wl_fixed_to_double(y);
     if (local_x < 0 || local_y < 0 || local_x >= width || local_y >= height)

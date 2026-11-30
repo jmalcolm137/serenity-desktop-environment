@@ -286,6 +286,11 @@ struct Toplevel {
     // The client asked for no frame (SerenityOS Window::set_frameless()), so
     // its content fills the whole window like a client-side-decorated one.
     bool frameless { false };
+    // A frameless window placed itself before it mapped (a speech bubble). The
+    // origin is the content origin the client asked for; the map handler
+    // applies it instead of the cascade placement.
+    bool has_pending_client_position { false };
+    Gfx::IntPoint pending_client_position;
     // Whether we have already sent a decoration configure. set_mode() schedules
     // a configure, so it must run only when the mode actually changes — not on
     // every commit (that would configure-storm the client).

@@ -217,6 +217,14 @@ static void serenity_toplevel_set_position(wl_client*, wl_resource* resource, in
     // the compositor's layout; only free windows may place themselves.
     if (toplevel->fullscreen || toplevel->maximized || toplevel->tile_type != WindowTileType::None)
         return;
+    // Before the first commit the window is not mapped yet, and toplevel_map()
+    // would cascade it over this position. Remember the origin and let the map
+    // handler apply it (the client positioned a speech bubble before show()).
+    if (!toplevel->mapped) {
+        toplevel->has_pending_client_position = true;
+        toplevel->pending_client_position = { x, y };
+        return;
+    }
     int const node_x = x - static_cast<int>(toplevel->content_tree->node.x);
     int const node_y = y - static_cast<int>(toplevel->content_tree->node.y);
     wlr_scene_node_set_position(&toplevel->scene_tree->node, node_x, node_y);

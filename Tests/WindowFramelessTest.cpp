@@ -180,6 +180,39 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
     if (arguments.strings.size() >= 2 && arguments.strings[1] == "--backdrop-for-eyes"sv)
         return run_eyes_backdrop_mode();
 
+    // 0. A frameless window that places itself before show() must keep that
+    //    origin. CatDog's speech bubble calls move_to() before show(), so the
+    //    position request arrives before the first commit; the compositor used
+    //    to cascade the window instead, which put the advice next to CatDog
+    //    rather than above it.
+    auto preplaced = GUI::Window::construct();
+    preplaced->set_title("Frameless Preplaced");
+    preplaced->set_rect(0, 0, 120, 60);
+    preplaced->set_frameless(true);
+    (void)preplaced->set_main_widget<TestCanvasWidget>(Gfx::Color(255, 220, 0));
+    preplaced->move_to(700, 450);
+    preplaced->show();
+
+    Gfx::Color preplaced_px {};
+    bool preplaced_ok = false;
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        pump_for_ms(100);
+        auto bmp = capture_region({ 700, 450, 40, 40 });
+        if (!bmp)
+            continue;
+        preplaced_px = bmp->get_pixel(10, 10);
+        if (preplaced_px.red() > 215 && preplaced_px.green() > 180 && preplaced_px.blue() < 60) {
+            preplaced_ok = true;
+            break;
+        }
+    }
+    outln("FRAMELESS-TEST: preplaced pixel={} at {},{}", preplaced_px.to_byte_string(),
+        preplaced->position().x(), preplaced->position().y());
+    if (!preplaced_ok) {
+        warnln("FAIL: a frameless window positioned before show() was not placed at that origin");
+        return 1;
+    }
+
     // 1. Window created initially frameless before show() at (400, 100, 200, 150).
     auto initial_frameless = GUI::Window::construct();
     initial_frameless->set_title("Frameless Initial");

@@ -173,6 +173,18 @@ static void toplevel_map(wl_listener* listener, void*)
             placed = true;
         }
     }
+    // A frameless window that placed itself before mapping (CatDog's speech
+    // bubble calls move_to() before show()) keeps that origin. The request
+    // arrived before the first commit, so it must win over the cascade.
+    if (!dragged && toplevel->has_pending_client_position) {
+        auto const& position = toplevel->pending_client_position;
+        int const node_x = position.x() - static_cast<int>(toplevel->content_tree->node.x);
+        int const node_y = position.y() - static_cast<int>(toplevel->content_tree->node.y);
+        wlr_scene_node_set_position(&toplevel->scene_tree->node, node_x, node_y);
+        toplevel->restore_position = { node_x, node_y };
+        toplevel->has_pending_client_position = false;
+        placed = true;
+    }
     // SerenityOS places auto-positioned windows itself: the first at (100,100),
     // then cascading. Without this every new toplevel stayed at the scene origin.
     if (!placed)
