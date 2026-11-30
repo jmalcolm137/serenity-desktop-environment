@@ -415,6 +415,30 @@ not grow it** beyond `SDE_PERF_RSS_GROWTH_KB` (default 4 MB). Measured growth: 0
 - **Bounded per-frame work.** Timers are short-lived (animation timers stop when
   the animation ends), the key-repeat timer is a single `Core::Timer`, and the
   session's watchdog heartbeat is a 1 s file write.
+- **The idle daemon cannot spin after the compositor restarts.** When a Wayland
+  connection has failed, libwayland keeps returning an error from
+  `wl_display_prepare_read()` *and* from `wl_display_dispatch_pending()`, so the
+  usual
+  `while (wl_display_prepare_read(d) != 0) wl_display_dispatch_pending(d);`
+  becomes a userspace busy loop with no syscall to block in. A live session hit
+  exactly that: after a compositor restart `sde-idle` — a 170 KB daemon that
+  should sleep — had accumulated **1 day 1 hour of CPU**, measured while idle at
+  2.4 CPU-seconds per 3 wall-seconds (~80 % of a core). It now treats a failed
+  prepare/dispatch/flush/read, a `POLLHUP`/`POLLERR`, or a `poll()` error as a
+  lost connection: it reports it and exits 1, so the unit's
+  `Restart=on-failure` reconnects it to the new session. Phase (F) of
+  `scripts/run-idle-test.sh` kills a private compositor and asserts the daemon
+  exits 1 and does not spin; `ulimit -t 2` makes a regression fail fast instead
+  of hanging the job.
+- **A presented window is mapped once.** `set_window_backing_store()` used to
+  `dup()` and `mmap()` the whole backing store on every present, wrap it in a
+  `Gfx::Bitmap`, and drop the previous one on the next present — an fd, a full
+  extra mapping and a `Bitmap` allocation per frame — only so `LIBWM_DUMP` could
+  PNG-encode it; no other code ever read those pixels. The handle and geometry
+  are still recorded, and the dump path maps them only when `LIBWM_DUMP` is set.
+  The 1x/2x/1.5x screenshot comparisons in
+  `libgui-wayland/scripts/run-window-and-portal-tests.sh` still pass, so the dump
+  output is unchanged.
 
 ## 6. Running it
 

@@ -23,6 +23,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <errno.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdint.h>
@@ -144,19 +145,75 @@ int main(int argc, char** argv)
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
 
+    // The loop exits non-zero when the compositor goes away, so a supervisor
+    // (systemd, `Restart=on-failure`) reconnects to the new session instead of
+    // leaving the safety net dead.
+    //
+    // This matters more than it looks: libwayland keeps returning an error from
+    // wl_display_prepare_read()/wl_display_dispatch_pending() forever once the
+    // connection has failed, so the obvious
+    //
+    //     while (wl_display_prepare_read(display) != 0)
+    //         wl_display_dispatch_pending(display);
+    //
+    // spins in userspace at 100 % CPU (no syscalls, so no sleep) after the
+    // compositor restarts. A live session hit exactly that: one day of CPU in a
+    // 200 KB daemon. Every wait must therefore be able to end the loop.
+    int exit_status = 0;
     while (s_running) {
-        while (wl_display_prepare_read(display) != 0)
-            wl_display_dispatch_pending(display);
-        wl_display_flush(display);
+        while (wl_display_prepare_read(display) != 0) {
+            if (wl_display_dispatch_pending(display) < 0) {
+                exit_status = 1;
+                goto connection_lost;
+            }
+        }
+
+        if (wl_display_flush(display) < 0 && errno != EAGAIN) {
+            wl_display_cancel_read(display);
+            exit_status = 1;
+            goto connection_lost;
+        }
 
         struct pollfd pfd = { .fd = wl_display_get_fd(display), .events = POLLIN };
-        if (poll(&pfd, 1, 200) > 0 && (pfd.revents & POLLIN))
-            wl_display_read_events(display);
-        else
+        int const ready = poll(&pfd, 1, 200);
+        if (ready < 0) {
             wl_display_cancel_read(display);
-        wl_display_dispatch_pending(display);
+            if (errno == EINTR)
+                continue;
+            exit_status = 1;
+            goto connection_lost;
+        }
+        if (ready > 0 && (pfd.revents & POLLIN)) {
+            if (wl_display_read_events(display) < 0) {
+                exit_status = 1;
+                goto connection_lost;
+            }
+        } else {
+            wl_display_cancel_read(display);
+            // A hangup/error without data means the compositor is gone; without
+            // this branch poll() returns immediately forever.
+            if (ready > 0 && (pfd.revents & (POLLHUP | POLLERR | POLLNVAL))) {
+                errno = EPIPE;
+                exit_status = 1;
+                goto connection_lost;
+            }
+        }
+        if (wl_display_dispatch_pending(display) < 0) {
+            exit_status = 1;
+            goto connection_lost;
+        }
     }
 
     wl_display_disconnect(display);
     return 0;
+
+connection_lost:
+    {
+        int const error = wl_display_get_error(display);
+        int const saved_errno = error != 0 ? error : (errno != 0 ? errno : EPIPE);
+        fprintf(stderr, "sde-idle: lost the compositor connection: %s\n", strerror(saved_errno));
+        fflush(stderr);
+    }
+    wl_display_disconnect(display);
+    return exit_status;
 }

@@ -105,11 +105,55 @@ kill "$RESUME_PID" 2>/dev/null || true
 wait "$RESUME_PID" 2>/dev/null || true
 cat "$RUNTIME/sde-idle-resume.log"
 
+echo "== (F) a lost compositor connection exits instead of spinning =="
+# libwayland keeps failing prepare_read()/dispatch_pending() forever once the
+# connection is gone, so the naive event loop spins in userspace (no syscall, no
+# sleep) instead of blocking. sde-idle used to do exactly that: when the
+# compositor restarted it burned a core for as long as the session lived (one
+# live daemon had accumulated 1 day 1 hour of CPU). The daemon must notice the
+# closed socket, say so, and exit non-zero so its supervisor reconnects.
+#
+# ulimit -t turns "spins forever" into a prompt SIGXCPU, so the check is fast and
+# cannot hang a CI job.
+fail=0
+( ulimit -t 2
+  exec env WAYLAND_DISPLAY="$SOCK" "$SDE_IDLE" timeout 3600 "true" ) \
+    > "$RUNTIME/sde-idle-lost.log" 2>&1 &
+LOST_PID=$!
 sleep 0.5
 kill "$COMP_PID" 2>/dev/null || true
 wait "$COMP_PID" 2>/dev/null || true
+COMP_PID=""
+for _ in $(seq 1 50); do
+    kill -0 "$LOST_PID" 2>/dev/null || break
+    sleep 0.1
+done
+LOST_STATUS=0
+if kill -0 "$LOST_PID" 2>/dev/null; then
+    echo "  MISSING: sde-idle kept running after the compositor exited"
+    kill -9 "$LOST_PID" 2>/dev/null || true
+    wait "$LOST_PID" 2>/dev/null || true
+    LOST_STATUS=999
+else
+    wait "$LOST_PID" 2>/dev/null || LOST_STATUS=$?
+fi
+cat "$RUNTIME/sde-idle-lost.log"
+if grep -qF "sde-idle: lost the compositor connection" "$RUNTIME/sde-idle-lost.log"; then
+    echo "  ok: sde-idle reported the lost compositor connection"
+else
+    echo "  MISSING: sde-idle did not report the lost compositor connection"
+    fail=1
+fi
+if [[ "$LOST_STATUS" -eq 1 ]]; then
+    echo "  ok: sde-idle exited 1 after the compositor exited (so Restart=on-failure reconnects)"
+elif [[ "$LOST_STATUS" -eq 152 ]]; then
+    echo "  MISSING: sde-idle spun until SIGXCPU instead of noticing the closed connection"
+    fail=1
+else
+    echo "  MISSING: sde-idle exited $LOST_STATUS (expected 1 after a lost connection)"
+    fail=1
+fi
 
-fail=0
 check() {
     if grep -qF "$1" "$2"; then
         echo "  ok: $1"
