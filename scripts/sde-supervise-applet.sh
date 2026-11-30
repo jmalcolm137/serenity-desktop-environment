@@ -54,7 +54,7 @@ if [[ "${1:-}" == "--applet" ]]; then
 
         name="${spec%%|*}"
         command="${spec#*|}"
-        [[ -n "$name" && "$command" != "$spec" ]] || usage
+        [[ -n "$name" && -n "$command" && "$command" != "$spec" ]] || usage
 
         NAMES+=("$name")
         COMMANDS+=("$command")
@@ -107,19 +107,32 @@ cleanup() {
 # shellcheck disable=SC2064
 trap cleanup TERM INT
 
-active="${#NAMES[@]}"
 index=0
 while [[ "$index" -lt "${#NAMES[@]}" ]]; do
     start_applet "$index"
     index=$((index + 1))
 done
 
-while [[ "$active" -gt 0 ]]; do
+# Wait while there is a child to wait for. The old loop counted the configured
+# applets and decremented only on a clean exit, so an applet whose exit was not
+# attributed (for example, all of them exiting together when the compositor went
+# away) left the count above zero with no children left. The next `wait -n -p`
+# then returned 127 without assigning the pid, and `set -u` killed the supervisor
+# with "finished_pid: unbound variable" — so nothing was left to restart them.
+while [[ "${#INDEX_OF_PID[@]}" -gt 0 || "${#TIMER_INDEX[@]}" -gt 0 ]]; do
     finished_pid=""
     wait -n -p finished_pid
     status=$?
     [[ "$stopping" -eq 1 ]] && exit 0
-    [[ -n "$finished_pid" ]] || continue
+    if [[ -z "${finished_pid:-}" ]]; then
+        # No child was reaped: the job table is empty even though a tracked pid
+        # remains (it was already reaped elsewhere). Do not spin on wait(2).
+        if [[ "$status" -eq 127 ]]; then
+            log "supervisor" "no waitable children left; exiting"
+            exit 0
+        fi
+        continue
+    fi
 
     if [[ -n "${TIMER_INDEX[$finished_pid]:-}" ]]; then
         index="${TIMER_INDEX[$finished_pid]}"
@@ -138,7 +151,6 @@ while [[ "$active" -gt 0 ]]; do
     ran=$(( $(date +%s) - STARTED_AT[$index] ))
     if [[ "$status" -eq 0 ]]; then
         log "${NAMES[$index]}" "exited cleanly after ${ran}s; not restarting"
-        active=$((active - 1))
         continue
     fi
 

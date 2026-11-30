@@ -22,8 +22,10 @@
 #
 # This starts a compositor, a LibGUI client (the Taskbar), kills the compositor the
 # way the session supervisor does, and checks the *client's* exit status: dying by
-# SIGSEGV (139) is the bug, exiting by any ordinary means is correct. Runs headless
-# and hermetic (its own runtime dir, so it cannot touch a live session's sockets).
+# SIGSEGV (139) is the bug, and exiting 0 is the other half of it (the supervisors
+# read status 0 as "asked to stop" and leave the client dead). A lost compositor
+# must leave non-zero. Runs headless and hermetic (its own runtime dir, so it
+# cannot touch a live session's sockets).
 set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -105,5 +107,11 @@ if (( status >= 128 )); then
     tail -20 "$RUNTIME/client.log" | sed 's/^/    /'
     exit 1
 fi
-echo "  ok: the client exited cleanly (status $status)"
+if (( status == 0 )); then
+    echo "  MISSING: the client exited 0; sde-shell/sde-supervise-applet read that as 'asked to stop' and will not restart it"
+    echo "    --- the client's own output ---"
+    tail -20 "$RUNTIME/client.log" | sed 's/^/    /'
+    exit 1
+fi
+echo "  ok: the client exited with status $status (non-zero, so a supervisor restarts it)"
 echo "==> client disconnect test PASSED"

@@ -99,6 +99,26 @@ check "the supervisor logs the applet's name, not the command" \
 kill "$MULTI_PID" 2>/dev/null || true
 wait "$MULTI_PID" 2>/dev/null || true
 
+echo "=== applets exiting together do not wedge the supervisor ==="
+# This is the shape of a compositor restart: every client loses its connection
+# at once. The supervisor used to keep waiting after its last child was reaped,
+# and `set -u` killed it with "finished_pid: unbound variable".
+specs=()
+for i in 1 2 3; do
+    cat > "$RUNTIME/tidy-$i" <<EOF
+#!/usr/bin/env bash
+sleep 0.2
+exit 0
+EOF
+    chmod +x "$RUNTIME/tidy-$i"
+    specs+=(--applet "Tidy$i|$RUNTIME/tidy-$i")
+done
+"$SUPERVISOR" "${specs[@]}" > "$RUNTIME/together.log" 2>&1
+status=$?
+check "the supervisor exits 0 when they all stop" "[[ '$status' -eq 0 ]]"
+check "it does not die with an unbound variable" "! grep -q 'unbound variable' '$RUNTIME/together.log'"
+check "it logs all three clean exits" "[[ \"\$(grep -c 'exited cleanly' '$RUNTIME/together.log')\" -eq 3 ]]"
+
 if [[ "$fail" -ne 0 ]]; then
     echo "--- supervisor log ---"; cat "$RUNTIME/supervisor.log" 2>/dev/null || true
     echo "==> applet supervision test FAILED"
