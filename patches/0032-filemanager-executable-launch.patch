@@ -1,0 +1,21 @@
+--- a/Userland/Applications/FileManager/DirectoryView.cpp
++++ b/Userland/Applications/FileManager/DirectoryView.cpp
+@@ -105,6 +105,16 @@
+         open(path);
+         return;
+     }
+ 
++    // Executable launchers (the live image's "Install Halcyon Linux" script)
++    // run directly, as Launcher::open_file_url does. Launching through the
++    // default handler would otherwise open the script in TextEditor instead.
++    if (S_ISREG(st.st_mode) && (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
++        if (!Desktop::Launcher::open(URL::create_with_file_scheme(path))) {
++            auto error_message = ByteString::formatted("Could not run {}", path);
++            GUI::MessageBox::show(window(), error_message, "File Manager"sv, GUI::MessageBox::Type::Error);
++        }
++        return;
++    }
++
+     auto url = URL::create_with_file_scheme(path);
+     auto launcher_handlers = get_launch_handlers(url);
+     auto default_launcher = get_default_launch_handler(launcher_handlers);
