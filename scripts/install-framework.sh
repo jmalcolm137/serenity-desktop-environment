@@ -67,6 +67,12 @@ fi
 if [[ -d "$SERENITY/Base/res" ]]; then
     cp -a "$SERENITY/Base/res/." "$DEST/share/res/"
 fi
+# 3D File Viewer opens the shared teapot from the framework resources; keep the
+# models there so every user and the live session see the same files.
+if [[ -d "$SERENITY/Base/home/anon/Documents/3D Models" ]]; then
+    install -d "$DEST/share/res/3D Models"
+    cp -a "$SERENITY/Base/home/anon/Documents/3D Models/." "$DEST/share/res/3D Models/"
+fi
 if [[ -d "$SERENITY/Base/home/anon/.config" ]]; then
     cp -a "$SERENITY/Base/home/anon/.config/." "$DEST/share/skeleton/"
 fi
