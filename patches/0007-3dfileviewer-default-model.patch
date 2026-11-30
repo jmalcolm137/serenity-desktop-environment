@@ -13,3 +13,21 @@ index 762eb7562e..9fc773dd46 100644
  
      TRY(Core::System::pledge("stdio thread recvfd sendfd rpath wpath unix prot_exec map_fixed"));
  
+--- a/Base/usr/share/man/man1/Applications/3DFileViewer.md
++++ b/Base/usr/share/man/man1/Applications/3DFileViewer.md
+@@ -18,7 +18,7 @@
+ 
+ ## Features
+ 
+-By default, 3D File Viewer opens with a rotating [Utah teapot](https://en.wikipedia.org/wiki/Utah_teapot), a standard 3D test model. Open files via _File → Open_ (`Ctrl+O`) or dragging and dropping files into the application. Sample files can be found in `Documents/3D Models`.
++By default, 3D File Viewer opens with a rotating [Utah teapot](https://en.wikipedia.org/wiki/Utah_teapot), a standard 3D test model. Open files via _File → Open_ (`Ctrl+O`) or dragging and dropping files into the application. Sample files can be found in `/usr/lib/sde/share/res/3D Models`.
+ 
+ Orbit around the model by grabbing it with the cursor, and zoom in and out with the mouse wheel.
+ 
+@@ -57,5 +57,5 @@
+ ## Example
+ 
+ ```**sh
+-$ 3DFileViewer Documents/3D\ Models/ladyball.obj
++$ 3DFileViewer /usr/lib/sde/share/res/3D\ Models/ladyball.obj
+ ```
