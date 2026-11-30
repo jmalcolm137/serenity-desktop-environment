@@ -514,3 +514,10 @@ watch -n1 cat /tmp/sde-perf
   the CPU by LibGUI/LibGfx; the frame budget measures the *compositor's* share, so
   a slow client shows up as a low frame rate rather than as frame time. Client
   *memory* is metered (above), but a client's own CPU time is not.
+- **An abandoned permission prompt is not reaped.** `handle_access()` in
+  `Tools/portal/backend.cpp` spawns `AccessDialog` and replies when that process
+  exits; if the requesting app disconnects first (a crashed client, or a test
+  that asked for a screen capture and exited), the dialog stays until someone
+  answers it. Four prompts left behind by a test run were still resident five
+  minutes later at ~23 MB RSS each. The fix is to watch the caller's bus name
+  (`MethodCall::sender()`) and close the dialog when it vanishes.
