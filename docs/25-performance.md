@@ -443,6 +443,19 @@ not grow it** beyond `SDE_PERF_RSS_GROWTH_KB` (default 4 MB). Measured growth: 0
   were left behind by one test run. `scripts/run-portal-test.sh` starts a dialog
   that deliberately hangs (`exec sleep 30`), closes its request, and asserts the
   reply is `cancelled`, arrives in ~13 ms, and the helper process is gone.
+- **A presented window reuses its `wl_buffer`.** The presentation path used to
+  allocate a fresh shm pool, fd and `wl_buffer` for every frame. A window
+  alternates between two backing stores, so the steady state can re-attach the
+  released buffer for the same memory instead (matched by `fstat` device and
+  inode): the client pays no pool/fd/buffer allocation per frame, and the
+  compositor keeps the buffer it already imported instead of mapping the shm
+  pool again. A resize (a new backing store) drops the previous generation's
+  released buffers, and the per-surface cache is capped at four, so retention is
+  bounded. In a headless pixman session with a terminal flooding presents at
+  **~68 fps**, the compositor's CPU for the same workload fell **from ~9.1 % to
+  ~6.8 %** (two runs each; the client is pinned at 100 % by `yes`, so its own
+  saving does not show). The 1x/2x/1.5x buffer dumps, idle-client, menu and perf
+  tests still pass.
 - **A presented window is mapped once.** `set_window_backing_store()` used to
   `dup()` and `mmap()` the whole backing store on every present, wrap it in a
   `Gfx::Bitmap`, and drop the previous one on the next present — an fd, a full
