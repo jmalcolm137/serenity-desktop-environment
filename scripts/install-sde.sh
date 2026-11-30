@@ -216,6 +216,9 @@ prefix="$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd)"
 export SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$prefix/share/res}"
 export LIBWM_APP_BIN_DIR="${LIBWM_APP_BIN_DIR:-$prefix/bin}"
 export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Interactive mksh reads $ENV for its rc; the mkshrc applies the /usr/gnubin
+# PATH fixup that login shells get from /etc/profile.
+export ENV="${ENV:-/etc/mkshrc}"
 app="${1:?sde-app needs an application name}"
 shift
 exec "$prefix/bin/$app" "$@"
@@ -292,6 +295,9 @@ export SERENITY_RES_ROOT="$prefix/share/res"
 export XDG_DATA_DIRS="$prefix/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export SDE_MENU_DIR="$prefix/share/sde/menus"
 export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Interactive mksh reads $ENV for its rc; the mkshrc applies the /usr/gnubin
+# PATH fixup that login shells get from /etc/profile.
+export ENV="${ENV:-/etc/mkshrc}"
 exec "$prefix/share/sde/scripts/start-sde-session.sh" "$@"
 LAUNCHER
 chmod 0755 "$BIN/sde-session"
