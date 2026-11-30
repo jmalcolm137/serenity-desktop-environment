@@ -254,18 +254,10 @@ story.append(table([
     ["Selection", "Selected children, SelectChild, IsChildSelected and ClearSelection. Used by tab widgets and list/tree/table rows."],
     ["Table", "Rows, columns, cell access and row/column selection for TableView and TreeView."],
     ["Text / EditableText", "Character counts, text and range queries, caret and selection, insert/delete and paste."],
-    ["Event.Object", "StateChanged and TextChanged notifications, including focus."],
+    ["Event.Object", "StateChanged, NameChanged and TextChanged notifications, including focus."],
 ], [1.35 * inch, 5.05 * inch]))
 story.append(P("Roles", h3))
 story.append(P("Roles come from the widget class: button, check box, radio button, label, text, entry, combo box, slider, scroll bar, list, tree, table, page-tab list, panel, progress bar, frame and application. <i>class_name()</i> returns the unqualified C++ name (<i>\"Button\"</i>, <i>\"Label\"</i>, ...); the role table uses those names. Containers without a role are transparent: their children are spliced into the parent's child list, so the tree stays readable."))
-story.append(P("Failure is normal", h3))
-story.extend(bullets([
-    "No accessibility bus: no server, no mirroring, no log spam.",
-    "A D-Bus error on a query is returned as an AT-SPI error, never asserted on.",
-    "The tree is bounded; a large list must not produce one node per row unless the AT asks.",
-    "Queries are answered from a snapshot; nothing blocks the GUI thread.",
-]))
-
 story.append(P("5. Wayland keys and mouse review: the compositor's a11y manager", h2))
 story.append(P("at-spi2-core asks the compositor for an input device through the session-bus name <b>org.freedesktop.a11y.Manager</b> at <b>/org/freedesktop/a11y/Manager</b>. SDE serves both interfaces that at-spi2-core builds the device from."))
 story.append(table([
@@ -287,21 +279,6 @@ story.append(table([
     ["run-a11y-keyboard-monitor-test.sh", "A fake Orca on a private session bus: watching, grabbing, access control and QueryPointer."],
 ], [2.15 * inch, 4.25 * inch]))
 story.append(P("All tests are headless and hermetic: private runtime directories, a private session bus where needed, and no dependency on a real screen reader or physical display."))
-
-story.append(P("7. Implemented in this revision", h2))
-story.extend(bullets([
-    "<b>Table</b>: ListView, TreeView and TableView publish model-backed cells; Table exposes rows, columns, cell access and row/column selection.",
-    "<b>List and table selection</b>: Selection now covers tab widgets and list/tree/table rows, with SelectChild, IsChildSelected and ClearSelection.",
-    "<b>Relations and live regions</b>: adjacent label/input pairs are label-for / labelled-by, and NameChanged announces dynamic labels and buttons.",
-    "<b>Non-systemd transport</b>: LibAccessibility's AT-SPI transport moved from sd-bus to dbus-1 through a small compatibility shim, matching the compositor manager.",
-    "<b>Regression tests</b>: run-atspi-test.sh asserts Value, Selection, Table, relations and NameChanged; run-a11y-keyboard-monitor-test.sh covers the compositor half.",
-]))
-story.append(P("Future work", h3))
-story.extend(bullets([
-    "Hierarchical TreeView rows below the top level and Table column headers.",
-    "Richer relations (controller-for, member-of) and an explicit live-region policy.",
-    "A real Orca run against the session, beyond the fake-Orca headless test.",
-]))
 
 story.append(P("Appendix: role mapping", h2))
 story.append(table([
