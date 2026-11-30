@@ -429,7 +429,11 @@ not grow it** beyond `SDE_PERF_RSS_GROWTH_KB` (default 4 MB). Measured growth: 0
   `Restart=on-failure` reconnects it to the new session. Phase (F) of
   `scripts/run-idle-test.sh` kills a private compositor and asserts the daemon
   exits 1 and does not spin; `ulimit -t 2` makes a regression fail fast instead
-  of hanging the job.
+  of hanging the job. The loop also no longer polls with a 200 ms timeout: that
+  woke the daemon five times a second (50 voluntary context switches in 10 s,
+  measured on the live session) only to re-check a flag that an event or a
+  signal changes anyway. It now sleeps until an event or signal arrives (0
+  switches in 10 s measured) and still exits 1 on a lost connection or SIGTERM.
 - **A closed request closes its dialog.** Every impl-portal dialog now runs
   through `MethodCall::run_helper()` (`Tools/portal/dbus.cpp`), which exports the
   request handle the caller named and registers a

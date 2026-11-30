@@ -168,14 +168,23 @@ int main(int argc, char** argv)
             }
         }
 
-        if (wl_display_flush(display) < 0 && errno != EAGAIN) {
-            wl_display_cancel_read(display);
-            exit_status = 1;
-            goto connection_lost;
+        bool flush_pending = false;
+        if (wl_display_flush(display) < 0) {
+            if (errno != EAGAIN) {
+                wl_display_cancel_read(display);
+                exit_status = 1;
+                goto connection_lost;
+            }
+            // The socket buffer is full: wait until it can take the rest.
+            flush_pending = true;
         }
 
-        struct pollfd pfd = { .fd = wl_display_get_fd(display), .events = POLLIN };
-        int const ready = poll(&pfd, 1, 200);
+        // Sleep until the compositor has something for us. There is no periodic
+        // wakeup: an idle daemon that wakes five times a second (the old 200 ms
+        // timeout) burns power for nothing, and the flags above are re-checked
+        // when an event or a signal arrives anyway.
+        struct pollfd pfd = { .fd = wl_display_get_fd(display), .events = (short)(POLLIN | (flush_pending ? POLLOUT : 0)) };
+        int const ready = poll(&pfd, 1, -1);
         if (ready < 0) {
             wl_display_cancel_read(display);
             if (errno == EINTR)
@@ -197,6 +206,9 @@ int main(int argc, char** argv)
                 exit_status = 1;
                 goto connection_lost;
             }
+            // Writable again: loop to finish the flush.
+            if (flush_pending)
+                continue;
         }
         if (wl_display_dispatch_pending(display) < 0) {
             exit_status = 1;
