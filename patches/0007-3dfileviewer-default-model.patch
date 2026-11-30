@@ -1,18 +1,16 @@
 diff --git a/Userland/Applications/3DFileViewer/main.cpp b/Userland/Applications/3DFileViewer/main.cpp
-index 762eb7562e..9fc773dd46 100644
 --- a/Userland/Applications/3DFileViewer/main.cpp
 +++ b/Userland/Applications/3DFileViewer/main.cpp
-@@ -349,8 +349,9 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
-     args_parser.add_positional_argument(filename, "3D model file to open", "path", Core::ArgsParser::Required::No);
+@@ -350,7 +350,7 @@
      args_parser.parse(arguments);
  
--    if (filename.is_empty())
+     if (filename.is_empty())
 -        filename = "/home/anon/Documents/3D Models/teapot.obj"sv;
-+    if (filename.is_empty())
 +        filename = "/usr/lib/sde/share/res/3D Models/teapot.obj"sv;
  
      TRY(Core::System::pledge("stdio thread recvfd sendfd rpath wpath unix prot_exec map_fixed"));
  
+diff --git a/Base/usr/share/man/man1/Applications/3DFileViewer.md b/Base/usr/share/man/man1/Applications/3DFileViewer.md
 --- a/Base/usr/share/man/man1/Applications/3DFileViewer.md
 +++ b/Base/usr/share/man/man1/Applications/3DFileViewer.md
 @@ -18,7 +18,7 @@
