@@ -1,19 +1,8 @@
-diff --git a/Userland/Applications/3DFileViewer/main.cpp b/Userland/Applications/3DFileViewer/main.cpp
---- a/Userland/Applications/3DFileViewer/main.cpp
-+++ b/Userland/Applications/3DFileViewer/main.cpp
-@@ -350,7 +350,7 @@
-     args_parser.parse(arguments);
- 
-     if (filename.is_empty())
--        filename = "/home/anon/Documents/3D Models/teapot.obj"sv;
-+        filename = "/usr/lib/sde/share/res/3D Models/teapot.obj"sv;
- 
-     TRY(Core::System::pledge("stdio thread recvfd sendfd rpath wpath unix prot_exec map_fixed"));
- 
 diff --git a/Base/usr/share/man/man1/Applications/3DFileViewer.md b/Base/usr/share/man/man1/Applications/3DFileViewer.md
+index 2c971cd3b3..b68eef260c 100644
 --- a/Base/usr/share/man/man1/Applications/3DFileViewer.md
 +++ b/Base/usr/share/man/man1/Applications/3DFileViewer.md
-@@ -18,7 +18,7 @@
+@@ -18,7 +18,7 @@ It currently supports opening the [Wavefront OBJ file format](https://en.wikiped
  
  ## Features
  
@@ -22,10 +11,30 @@ diff --git a/Base/usr/share/man/man1/Applications/3DFileViewer.md b/Base/usr/sha
  
  Orbit around the model by grabbing it with the cursor, and zoom in and out with the mouse wheel.
  
-@@ -57,5 +57,5 @@
+@@ -57,5 +57,5 @@ Settings persist whilst the application is open with different files, but do not
  ## Example
  
  ```**sh
 -$ 3DFileViewer Documents/3D\ Models/ladyball.obj
 +$ 3DFileViewer /usr/lib/sde/share/res/3D\ Models/ladyball.obj
  ```
+diff --git a/Userland/Applications/3DFileViewer/main.cpp b/Userland/Applications/3DFileViewer/main.cpp
+index 762eb7562e..2432f70bfa 100644
+--- a/Userland/Applications/3DFileViewer/main.cpp
++++ b/Userland/Applications/3DFileViewer/main.cpp
+@@ -349,8 +349,13 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
+     args_parser.add_positional_argument(filename, "3D model file to open", "path", Core::ArgsParser::Required::No);
+     args_parser.parse(arguments);
+ 
+-    if (filename.is_empty())
+-        filename = "/home/anon/Documents/3D Models/teapot.obj"sv;
++    if (filename.is_empty()) {
++        // SDE: the sample models are installed in the resource tree (the
++        // installer copies Base/home/anon/Documents/3D Models there). /res is
++        // relocated to $SERENITY_RES_ROOT on the host, so this works no matter
++        // where the user's home or Documents directory is.
++        filename = "/res/3D Models/teapot.obj"sv;
++    }
+ 
+     TRY(Core::System::pledge("stdio thread recvfd sendfd rpath wpath unix prot_exec map_fixed"));
+ 
