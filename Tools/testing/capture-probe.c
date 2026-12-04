@@ -22,6 +22,11 @@
 // Run it against a live SDE session on a real TTY (docs/15 §6.1) to see if the
 // DMA-BUF / metadata-cursor work is unblocked. PROBE lines carry the results.
 // Exit status is 0 only when a real output frame was captured.
+//
+// Diagnostics: SDE_FRAME_DUMP=<x.ppm> writes the captured output frame with the
+// cursor painted into it (screencopy omits the hardware cursor, so this is how a
+// cursor artifact is seen in context), and SDE_CURSOR_DUMP=<x.ppm> writes the
+// 64x64 cursor bitmap the compositor draws (plus <x.ppm.rgba> with alpha).
 
 #define _GNU_SOURCE
 
@@ -316,6 +321,21 @@ static void start_output_dmabuf_capture(void)
                 for (int x = 0; x < g.output_width; x += 8)
                     sum += p[(size_t)y * stride + (size_t)x * 4] + p[(size_t)y * stride + (size_t)x * 4 + 1];
             g.out_frame_checksum = sum;
+            if (char const* path = getenv("SDE_FRAME_DUMP"); path && *path) {
+                FILE* out = fopen(path, "wb");
+                if (out) {
+                    fprintf(out, "P6\n%d %d\n255\n", g.output_width, g.output_height);
+                    for (int y = 0; y < g.output_height; ++y) {
+                        uint8_t const* row = p + (size_t)y * stride;
+                        for (int x = 0; x < g.output_width; ++x) {
+                            uint8_t rgb[3] = { row[x * 4 + 2], row[x * 4 + 1], row[x * 4 + 0] };
+                            fwrite(rgb, 1, sizeof(rgb), out);
+                        }
+                    }
+                    fclose(out);
+                    printf("PROBE output.dump %dx%d -> %s\n", g.output_width, g.output_height, path);
+                }
+            }
             gbm_bo_unmap(bo, map_data);
             printf("PROBE output.dmabuf_capture checksum=%llu\n", (unsigned long long)sum);
         } else {
@@ -395,6 +415,40 @@ static void cur_frame_ready(void* data, struct ext_image_copy_capture_frame_v1* 
     (void)data;
     (void)frame;
     g.cursor_frame_ready = 1;
+
+    // Diagnostic: the cursor bitmap the compositor hands to capture clients is
+    // the one it draws, so this is how a cursor-shape artifact is inspected
+    // without a screenshot (screencopy does not include the hardware cursor).
+    if (char const* path = getenv("SDE_CURSOR_DUMP"); path && *path) {
+        FILE* out = fopen(path, "wb");
+        if (out && g_cursor.shm.data && g_cursor.shm.width > 0 && g_cursor.shm.height > 0) {
+            fprintf(out, "P6\n%d %d\n255\n", g_cursor.shm.width, g_cursor.shm.height);
+            for (int y = 0; y < g_cursor.shm.height; ++y) {
+                uint8_t const* row = g_cursor.shm.data + (size_t)y * (size_t)g_cursor.shm.stride;
+                for (int x = 0; x < g_cursor.shm.width; ++x) {
+                    // SHM ARGB/XRGB is B,G,R,X in memory on little-endian hosts.
+                    uint8_t rgb[3] = { row[x * 4 + 2], row[x * 4 + 1], row[x * 4 + 0] };
+                    fwrite(rgb, 1, sizeof(rgb), out);
+                }
+            }
+            printf("PROBE cursor.dump %dx%d stride=%d format=0x%08x -> %s\n",
+                g_cursor.shm.width, g_cursor.shm.height, g_cursor.shm.stride, g_cursor.shm.shm_format, path);
+        }
+        if (out)
+            fclose(out);
+
+        // The same pixels with the alpha channel, for artifacts that the PPM
+        // (which drops alpha) turns into indistinguishable black.
+        char raw_path[4096];
+        snprintf(raw_path, sizeof(raw_path), "%s.rgba", path);
+        FILE* raw = fopen(raw_path, "wb");
+        if (raw && g_cursor.shm.data) {
+            for (int y = 0; y < g_cursor.shm.height; ++y)
+                fwrite(g_cursor.shm.data + (size_t)y * (size_t)g_cursor.shm.stride, 4, (size_t)g_cursor.shm.width, raw);
+        }
+        if (raw)
+            fclose(raw);
+    }
 }
 static void cur_frame_failed(void* data, struct ext_image_copy_capture_frame_v1* frame, uint32_t reason)
 {
@@ -559,7 +613,10 @@ int main(void)
     struct ext_image_capture_source_v1* source =
         ext_output_image_capture_source_manager_v1_create_source(g.source_manager, g.output);
 
-    g_out_session = ext_image_copy_capture_manager_v1_create_session(g.capture_manager, source, 0);
+    // Paint the cursor into the captured frame: the output frame is then what
+    // the screen shows, including the cursor, which screencopy omits.
+    g_out_session = ext_image_copy_capture_manager_v1_create_session(g.capture_manager, source,
+        EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS);
     ext_image_copy_capture_session_v1_add_listener(g_out_session, &out_listener, NULL);
 
     if (g.pointer) {

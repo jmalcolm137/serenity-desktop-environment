@@ -235,7 +235,11 @@ void apply_cursor_state(Server& server)
     auto config = Core::ConfigFile::open(cursor_state_path());
     if (config.is_error())
         return;
-    auto theme = config.value()->read_entry("Cursor"sv, "Theme"sv, "Default"sv);
+    // SerenityOS (a white arrow with a dark outline) is the high-contrast
+    // default. The "SerenityOS-Dark" variant is the inverse: a black arrow with
+    // a white outline, so on a dark window its body disappears and the outline
+    // reads as a thin line along the cursor -- the default must not be that one.
+    auto theme = config.value()->read_entry("Cursor"sv, "Theme"sv, "SerenityOS"sv);
     auto size = config.value()->read_num_entry<int>("Cursor"sv, "Size"sv, 24);
     auto size_string = ByteString::number(size);
     setenv("XCURSOR_THEME", theme.characters(), true);

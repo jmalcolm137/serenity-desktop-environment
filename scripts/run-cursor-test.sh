@@ -37,6 +37,12 @@ sde_test_compositor SDE_STATE_DIR="$RUNTIME" LIBWM_WM_PORTAL_PATH="$RUNTIME/wm"
 LOG="$RUNTIME/comp.log"
 
 echo "=== (A) the cursor theme is applied ==="
+# The theme is applied once the compositor finishes its startup work, which can
+# land just after the socket appears; wait for the line instead of racing it.
+for _ in $(seq 1 40); do
+    grep -qF "applied cursor theme 'Adwaita' (size 24)" "$LOG" 2>/dev/null && break
+    sleep 0.1
+done
 check "applied cursor theme 'Adwaita' (size 24)" "$(cat "$LOG")"
 
 echo "=== (B) the cursor highlight is applied ==="
