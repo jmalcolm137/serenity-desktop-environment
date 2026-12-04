@@ -36,7 +36,7 @@ pkgbase = serenity-lagom-git
 	depends = libpulse
 	provides = serenity-lagom
 	conflicts = serenity-lagom
-	source = libgui-wayland::git+https://github.com/jmalcolm137/libgui-wayland.git#commit=2ca7eb1ce2be1aeff47f7445a6f31c17d655ba27
+	source = libgui-wayland::git+https://github.com/jmalcolm137/libgui-wayland.git#commit=19bfb8e4fa772d04ce4a1324c769d4f96a44e847
 	source = serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#tag=v0.1.0
 	sha256sums = SKIP
 	sha256sums = SKIP
