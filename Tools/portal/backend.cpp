@@ -1172,6 +1172,10 @@ void handle_access(Portal::MethodCall& call)
 
 ErrorOr<int> serenity_main(Main::Arguments)
 {
+    // Dialogs launched below are LibGUI/Wayland clients. A service started
+    // outside the compositor's process tree (session supervisor, D-Bus
+    // activation) has no WAYLAND_DISPLAY; recover the session's socket name.
+    Portal::ensure_session_environment();
     Core::EventLoop event_loop;
 
     auto service = TRY(Portal::Service::create(bus_name.to_byte_string(), object_path.to_byte_string()));

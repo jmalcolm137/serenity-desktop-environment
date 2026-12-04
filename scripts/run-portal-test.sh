@@ -22,6 +22,11 @@ fi
 
 RUNTIME="$SDE_PORTAL_TEST_RUNTIME"
 export XDG_RUNTIME_DIR="$RUNTIME"
+# The backend is a service, not a compositor child: model a session supervisor
+# that exported SDE_SESSION_DISPLAY but not WAYLAND_DISPLAY. Portal dialogs are
+# LibGUI/Wayland clients, so the backend must recover the socket name for them.
+unset WAYLAND_DISPLAY
+export SDE_SESSION_DISPLAY=sde-portal-test
 DEST="org.freedesktop.impl.portal.desktop.serenity"
 OBJ="/org/freedesktop/portal/desktop"
 
@@ -43,6 +48,7 @@ chmod +x "$NOTIFIER"
 FILECHOOSER="$RUNTIME/filechooser.sh"
 cat > "$FILECHOOSER" <<EOF
 #!/usr/bin/env bash
+echo "WAYLAND_DISPLAY=\${WAYLAND_DISPLAY:-<unset>}" > "$RUNTIME/filechooser-env.txt"
 echo "$RUNTIME/picked.txt"
 EOF
 chmod +x "$FILECHOOSER"
@@ -167,6 +173,7 @@ filechooser="$(call org.freedesktop.impl.portal.FileChooser.OpenFile /h app "" "
 check "uint32 0" "$filechooser"
 check "uris" "$filechooser"
 check "picked.txt" "$filechooser"
+check "WAYLAND_DISPLAY=sde-portal-test" "$(cat "$RUNTIME/filechooser-env.txt" 2>/dev/null || true)"
 
 echo "=== FileChooser SaveFiles (v3) ==="
 savefiles="$(call org.freedesktop.impl.portal.FileChooser.SaveFiles /h app "" "Save" "{}" "['first.txt', 'second.txt']")"

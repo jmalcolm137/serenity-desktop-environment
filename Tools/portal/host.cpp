@@ -9,6 +9,7 @@
 #include "host.h"
 
 #include <AK/Array.h>
+#include <AK/Debug.h>
 #include <AK/Function.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/StringBuilder.h>
@@ -24,6 +25,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -35,6 +37,16 @@ Optional<ByteString> environment(StringView name)
     if (auto value = Core::Environment::get(name); value.has_value())
         return value->to_byte_string();
     return {};
+}
+
+void ensure_session_environment()
+{
+    auto wayland_display = environment("WAYLAND_DISPLAY"sv);
+    if (wayland_display.has_value() && !wayland_display->is_empty())
+        return;
+    auto session_display = environment("SDE_SESSION_DISPLAY"sv);
+    if (session_display.has_value() && !session_display->is_empty())
+        (void)setenv("WAYLAND_DISPLAY", session_display->characters(), 1);
 }
 
 ByteString runtime_dir()
@@ -302,6 +314,7 @@ NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments
     ::close(write_fd);
     if (process.is_error()) {
         ::close(read_fd);
+        dbgln("Portal: failed to spawn '{}': {}", arguments.first(), process.error());
         on_done(Optional<ByteString> {});
         return finished_command();
     }

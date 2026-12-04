@@ -319,7 +319,11 @@ PORTAL_PID=""
 # nested sessions can opt out; the normal session leaves this at 1.
 if [[ "${SDE_SESSION_PORTAL:-1}" == "1" ]]; then
     if [[ -x "$PORTAL_BACKEND" ]]; then
-        "$SERVICE_SUPERVISOR" PortalBackend -- "$PORTAL_BACKEND" &
+        # The backend runs LibGUI dialogs (FileChooser, Access, Print, ...): they
+        # connect to this session's compositor, so the backend must carry its
+        # WAYLAND_DISPLAY. It is a separate service and does not inherit it from
+        # the compositor.
+        WAYLAND_DISPLAY="$SESSION_DISPLAY" "$SERVICE_SUPERVISOR" PortalBackend -- "$PORTAL_BACKEND" &
         PORTAL_PID=$!
     elif [[ -x "$SETTINGS_PORTAL" ]]; then
         "$SERVICE_SUPERVISOR" SettingsPortal -- "$SETTINGS_PORTAL" &

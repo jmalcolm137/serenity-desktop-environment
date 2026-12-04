@@ -23,6 +23,11 @@ namespace Portal {
 // A session environment variable, if set.
 Optional<ByteString> environment(StringView name);
 
+// Give a service that was not started by the compositor the session's Wayland
+// socket name. The portal backend launches LibGUI dialogs; without it a dialog
+// cannot open a Wayland connection and silently never appears.
+void ensure_session_environment();
+
 // $XDG_RUNTIME_DIR (or /tmp when the session has none).
 ByteString runtime_dir();
 
