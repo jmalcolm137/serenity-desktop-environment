@@ -159,6 +159,10 @@ add_sde_test(transient-parent-test SOURCE TransientParentTest.cpp)
 add_sde_test(filemodel-thumbnail-test SOURCE FileSystemModelThumbnailTest.cpp
     LIBS ${LAGOM_gfx} ${LAGOM_imagedecoderclient})
 
+# Navigating the model must drop a selection from the old tree; FileManager used
+# to write through the freed Node on its next tree selection.
+add_sde_test(filemodel-navigation-test SOURCE FileSystemModelNavigationTest.cpp)
+
 # A large LibIPC message must not pump the event loop while its write is
 # waiting for socket buffer space.
 add_sde_test(libipc-write-test SOURCE LibIPCWriteTest.cpp LIBS ${LAGOM_ipc})
