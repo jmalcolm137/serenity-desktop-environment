@@ -49,9 +49,16 @@ chmod 700 "$RUNTIME"
 trap 'for _ in $(seq 1 60); do kill -0 "${COMP_PID:-${CP:-}}" 2>/dev/null || break; sleep 0.05; done; rm -rf "$RUNTIME"; rm -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/sde-*-$$* "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/sde-*-$$*.lock 2>/dev/null || true' EXIT
 
 SOCK="sde-sc-$$"
+# A solid desktop colour makes a red/blue channel swap in the Screenshot
+# portal visible: both the PNG and the PickColor result must stay orange.
+WALLPAPER="$RUNTIME/wallpaper.png"
+if command -v convert >/dev/null 2>&1; then
+    convert -size 64x64 xc:'#ff8000' "$WALLPAPER"
+fi
 env -u WAYLAND_DISPLAY -u DISPLAY \
     WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 \
     SDE_STATE_DIR="$RUNTIME" \
+    SDE_WALLPAPER="$WALLPAPER" SDE_WALLPAPER_MODE=stretch \
     LIBWM_WM_PORTAL_PATH="$RUNTIME/wm" \
     SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$SERENITY/Base/res}" \
     LD_LIBRARY_PATH="$BUILD/lib" \
@@ -367,6 +374,17 @@ shot_uri="$(grep -oE "file://[^' ]+" <<<"$shot" | head -1)"
 shot_path="${shot_uri#file://}"
 if [ -n "$shot_uri" ] && [ -f "$shot_path" ]; then
     echo "  ok: screenshot written to $shot_path"
+    if command -v convert >/dev/null 2>&1; then
+        # Regression: the portal used to wrap a BGR-ordered SHM buffer as BGRA,
+        # which swapped red and blue in the PNG (the orange wallpaper turned blue).
+        pixel="$(convert "$shot_path" -alpha off -format '%[pixel:p{0,0}]' info: 2>/dev/null || true)"
+        if [ "$pixel" = "srgb(255,128,0)" ]; then
+            echo "  ok: screenshot keeps the wallpaper's channel order ($pixel)"
+        else
+            echo "  FAIL: screenshot colour is $pixel, expected srgb(255,128,0)"
+            fail=1
+        fi
+    fi
 else
     echo "  FAIL: screenshot file missing ($shot)"
     fail=1
@@ -376,6 +394,15 @@ echo "=== PickColor portal ==="
 pick="$(call org.freedesktop.impl.portal.Screenshot.PickColor /h app "" "{}")"
 check "uint32 0" "$pick"
 check "color" "$pick"
+if command -v convert >/dev/null 2>&1; then
+    # The stub clicks (7, 9), inside the orange wallpaper.
+    if grep -qE '1(\.0+)?, *0\.5[0-9]*, *0(\.0+)?' <<<"$pick"; then
+        echo "  ok: PickColor returns orange, not BGR-swapped blue"
+    else
+        echo "  FAIL: PickColor returned $pick, expected orange"
+        fail=1
+    fi
+fi
 
 echo "=== interactive area screenshot ==="
 area="$(call org.freedesktop.impl.portal.Screenshot.Screenshot /h app "" "{'interactive': <true>}")"
@@ -391,6 +418,15 @@ if [ -n "$area_uri" ] && [ -f "$area_path" ]; then
         else
             echo "  FAIL: area screenshot not cropped ($dims)"
             fail=1
+        fi
+        if command -v convert >/dev/null 2>&1; then
+            pixel="$(convert "$area_path" -alpha off -format '%[pixel:p{20,15}]' info: 2>/dev/null || true)"
+            if [ "$pixel" = "srgb(255,128,0)" ]; then
+                echo "  ok: area screenshot keeps the wallpaper's channel order ($pixel)"
+            else
+                echo "  FAIL: area screenshot colour is $pixel, expected srgb(255,128,0)"
+                fail=1
+            fi
         fi
     else
         echo "  ok: area screenshot written (identify unavailable to check size)"

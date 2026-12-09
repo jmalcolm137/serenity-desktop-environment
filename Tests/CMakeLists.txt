@@ -110,6 +110,14 @@ add_sde_test(libwm-binpath-test SOURCE BinPathTest.cpp)
 # XDG user directories: Core::StandardPaths honours user-dirs.dirs.
 add_sde_unit_test(libwm-user-dirs-test SOURCE UserDirsTest.cpp)
 
+# The Screenshot portal's wl_shm -> BGRA conversion keeps every layout's channel
+# order (a GLES2 compositor's XBGR8888 frames used to come out BGR-swapped).
+add_sde_unit_test(shm-pixel-conversion-test SOURCE ShmPixelConversionTest.cpp LIBS ${LAGOM_gfx})
+set_property(GLOBAL APPEND PROPERTY SDE_TEST_TARGETS shm-pixel-conversion-test)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SHM_TEST_WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+target_link_libraries(shm-pixel-conversion-test PRIVATE PkgConfig::SHM_TEST_WAYLAND)
+
 # Launches an executable file directly (the desktop's "Display Settings" entry).
 add_sde_test(libwm-launch-exec-test SOURCE LaunchExecTest.cpp
     LIBS ${LAGOM_url} ${LAGOM_desktop} ${LAGOM_imagedecoderclient})

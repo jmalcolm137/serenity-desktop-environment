@@ -32,6 +32,7 @@
 #include "screencast.h"
 #include "introspection.h"
 #include "host.h"
+#include "shm-pixels.h"
 
 #include <AK/HashMap.h>
 #include <AK/StringUtils.h>
@@ -1841,7 +1842,7 @@ static void shot_session_shm_format(void* data, struct ext_image_copy_capture_se
 {
     (void)session;
     struct screenshot_capture* shot = static_cast<struct screenshot_capture*>(data);
-    if (shot->shm_format == 0)
+    if (shot->shm_format == 0 || Portal::ShmPixels::is_preferred_over(format, shot->shm_format))
         shot->shm_format = format;
 }
 static void shot_session_dmabuf_device(void* data, struct ext_image_copy_capture_session_v1* session, struct wl_array* device)
@@ -1905,11 +1906,12 @@ static const struct ext_image_copy_capture_frame_v1_listener shot_frame_listener
 static void shot_session_done(void* data, struct ext_image_copy_capture_session_v1* session)
 {
     struct screenshot_capture* shot = static_cast<struct screenshot_capture*>(data);
-    if (shot->width <= 0 || shot->height <= 0 || shot->shm_format == 0) {
+    if (shot->width <= 0 || shot->height <= 0 || !Portal::ShmPixels::is_supported(shot->shm_format)) {
+        fprintf(stderr, "xdg-desktop-portal-serenity: screenshot has no usable shm format (0x%08x)\n", shot->shm_format);
         shot->status = -1;
         return;
     }
-    shot->stride = shot->width * 4;
+    shot->stride = shot->width * Portal::ShmPixels::bytes_per_pixel(shot->shm_format);
     shot->size = (size_t)shot->stride * shot->height;
     int fd = memfd_create("sde-screenshot", MFD_CLOEXEC);
     if (fd < 0 || ftruncate(fd, (off_t)shot->size) != 0) {
@@ -2131,8 +2133,9 @@ int capture_png(ByteString const& path)
 
     int result = -1;
     if (shot.status == 1 && shot.pixels && shot.width > 0 && shot.height > 0) {
-        // The SHM frame is BGRA8888 in memory; wrap it (no copy) and encode.
-        auto bitmap = Gfx::Bitmap::create_wrapper(Gfx::BitmapFormat::BGRA8888, { shot.width, shot.height }, 1, shot.stride, shot.pixels);
+        // The channel order depends on the advertised format (BGRA under pixman,
+        // RGB-ordered under GLES2), so convert rather than wrap.
+        auto bitmap = Portal::ShmPixels::convert_to_bgra(shot.shm_format, shot.pixels, shot.width, shot.height, shot.stride);
         if (!bitmap.is_error()) {
             auto png = Gfx::PNGWriter::encode(*bitmap.value());
             if (!png.is_error()) {

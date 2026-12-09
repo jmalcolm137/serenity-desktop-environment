@@ -351,7 +351,17 @@ runs a ScreenCast session (CreateSession → SelectSources → Start), asserts t
 returned stream node id, that the PipeWire node `sde-screencast` is published, and
 that frames are captured (a consumer pull is best-effort). It also checks the
 Screenshot portal writes a PNG and that PickColor returns a color (with a stub
-picker).
+picker); with an orange wallpaper, the whole-screen PNG, the cropped area and the
+picked colour must all stay orange.
+
+The Screenshot portal captures into whichever wl_shm layout the compositor
+advertises (XRGB8888 under pixman; XBGR8888, or 24-bit BGR888 on llvmpipe, under
+GLES2) and converts it to BGRA (`Tools/portal/shm-pixels.h`). It used to wrap
+every frame as BGRA, which swapped red and blue on GLES2 compositors and failed
+24-bit frames with "Invalid stride". `scripts/run-shm-pixel-conversion-test.sh`
+checks every layout's channel order, and
+`scripts/run-portal-screenshot-color-test.sh` compares the portal's screenshot
+with `sde-screenshot` under both the pixman and GLES2 renderers.
 
 `scripts/run-portal-ui-test.sh` launches each LibGUI dialog under a headless
 compositor, screenshots it and asserts the client area rendered (a blank-dialog
