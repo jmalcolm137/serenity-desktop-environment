@@ -92,13 +92,36 @@ The implementation follows **niri**'s producer design (`src/screencasting/`):
 
 - The Wayland thread drives `ext-image-copy-capture-v1` on the selected output
   (`ext_output_image_capture_source_manager_v1` →
-  `ext_image_copy_capture_session_v1` → per-frame capture into an SHM buffer).
-- PipeWire runs on a `pw_thread_loop`; the stream is `Video/Source` with the
-  `PW_STREAM_FLAG_DRIVER` and the same param set niri advertises: `EnumFormat`
-  (video/raw/**BGRA** + size + framerate), `SPA_PARAM_Buffers` (memfd,
-  `blocks=1`, `buffers` range 2..16) and `SPA_PARAM_Meta` (`SPA_META_Header`).
-- A mutex-protected "latest frame" is memcpy'd into the negotiated buffer in the
-  stream `process` callback, so captured frames reach consumers (~30 fps).
+  `ext_image_copy_capture_session_v1`): it dequeues a PipeWire buffer and has
+  the compositor render the next frame straight into it (a DMA-BUF, or a memfd
+  wl_shm buffer).
+- PipeWire runs on a `pw_thread_loop`; the stream is a `Video/Source` and the
+  graph's **driver** (`PW_STREAM_FLAG_DRIVER`). `EnumFormat` offers the
+  source's exact size at 30 fps; `SPA_PARAM_Buffers` and `SPA_PARAM_Meta`
+  (`Header`, `VideoDamage`, `Cursor`) follow.
+- Capture is damage-driven: a frame completes when the screen changes. Nothing
+  waits for one. A finished frame is handed to the next processing cycle, which
+  queues it, and the Wayland thread triggers cycles at the frame rate while the
+  stream is streaming. The stream node is asynchronous (no `RT_PROCESS`), so a
+  buffer queued in one cycle reaches the consumer in a later one. Steady cycles
+  deliver it even on a static screen, where a one-off trigger could complete
+  before the consumer's turn. Capture is paced to 30 fps.
+- The video format follows the capture source. memfd buffers are created in the
+  wl_shm format the source advertises (XRGB8888 under pixman; XBGR8888, or 24-bit
+  BGR888 on llvmpipe, under GLES2): 32-bit layouts are announced as BGRx/BGRA or
+  RGBx/RGBA, and a 24-bit one is captured into a staging buffer and converted to
+  BGRx. The DMA-BUF format is one SPA can describe (preferring XRGB8888/ARGB8888)
+  rather than whatever is listed first, which may be a 10-bit layout.
+- Each capture damages the whole buffer, because the buffers rotate and the
+  compositor otherwise copies only what changed since the session's last frame.
+  A consumer that connects after earlier frames gets a new capture session,
+  which starts fully damaged, so it sees the screen without waiting for a change.
+- In the metadata cursor mode, a cursor change on a static screen is sent as an
+  empty, `CORRUPTED` buffer carrying only `SPA_META_Cursor` (as KWin does).
+
+This replaces a design that captured synchronously inside `process`: on a
+static screen the frame never completed, PipeWire's thread blocked for good,
+and the consumer was handed an unfilled (black) buffer.
 
 Still to add (niri parity, Phase 2b): **DMA-BUF** capture/negotiation is landed
 (§6.2) and the **metadata** cursor mode
@@ -236,7 +259,18 @@ session (`scripts/run-screencast-live-test.sh`,
 - `Tools/screencast-consumer.c` connects to the published PipeWire node and
   reports the delivered buffer type (`SPA_DATA_DmaBuf` vs `MemFd`) and whether
   `SPA_META_Cursor` is present. `CONSUMER_DMABUF=1` makes it advertise a
-  fixated DMA-BUF modifier.
+  fixated DMA-BUF modifier. `CONSUMER_SAMPLE=x,y` decodes that pixel of every
+  buffer by the negotiated format, and `CONSUMER_UNTIL=#rrggbb` stops at the
+  first buffer of that colour.
+- `scripts/run-screencast-color-test.sh` runs a private PipeWire + WirePlumber,
+  streams an orange wallpaper under the pixman and GLES2 renderers, requires the
+  first frame to be orange, then turns the wallpaper green after a static pause
+  and requires that to arrive as a new frame.
+- `scripts/run-idle-repaint-test.sh` changes the desktop colour through the
+  compositor's state file on an idle desktop and requires a frame to follow.
+  wlroots schedules frames as Wayland idle sources, which the compositor (a
+  LibCore loop dispatching Wayland from its fd) used to run only when unrelated
+  Wayland traffic arrived, so such a change was never captured.
 - `scripts/run-screencast-dmabuf-test.sh` runs a private PipeWire + WirePlumber
   and asserts the consumer gets DMA-BUF buffers.
 - The headless `scripts/run-screencast-test.sh` forces

@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The Screenshot portal converts whatever wl_shm layout the compositor advertises
-// into BGRA8888. It used to wrap every frame as BGRA, so a GLES2 compositor's
-// XBGR8888 frames came out with red and blue swapped, and 24-bit BGR888 frames
-// were rejected for their stride. Each supported layout must decode an orange
-// pixel (255, 128, 0) as orange.
+// The Screenshot and ScreenCast portals convert whatever wl_shm layout the
+// compositor advertises into BGRA. The screenshot used to wrap every frame as
+// BGRA, so a GLES2 compositor's XBGR8888 frames came out with red and blue
+// swapped, and 24-bit BGR888 frames were rejected for their stride. Each
+// supported layout must decode an orange pixel (255, 128, 0) as orange.
 
 #include "../Tools/portal/shm-pixels.h"
 
@@ -83,6 +83,21 @@ ErrorOr<int> serenity_main(Main::Arguments)
         }
         check(all_orange, ByteString::formatted("{} decodes orange as orange", test_case.name));
     }
+
+    // The ScreenCast portal converts a 24-bit capture into BGRx video in place,
+    // into a destination whose stride need not equal width * 4.
+    {
+        u8 const src[] = { 0xff, 0x80, 0x00, 0x11, 0x22, 0x33 }; // BGR888: R,G,B per pixel
+        u8 dst[2 * 12] = {};
+        bool converted = convert_rows_to_bgra(WL_SHM_FORMAT_BGR888, src, 3, dst, 12, 1, 2);
+        check(converted && dst[0] == 0x00 && dst[1] == 0x80 && dst[2] == 0xff && dst[3] == 0xff,
+            "a 24-bit row converts to B,G,R,X for BGRx video"sv);
+        check(converted && dst[12] == 0x33 && dst[13] == 0x22 && dst[14] == 0x11 && dst[4] == 0 && dst[11] == 0,
+            "conversion honours the destination stride and leaves the padding alone"sv);
+        check(!convert_rows_to_bgra(WL_SHM_FORMAT_BGR888, src, 3, dst, 3, 1, 1), "a destination row too short for BGRx is rejected"sv);
+    }
+    check(is_bgra_layout(WL_SHM_FORMAT_XRGB8888) && !is_bgra_layout(WL_SHM_FORMAT_XBGR8888), "XRGB8888 is the BGRA memory layout"sv);
+    check(is_rgba_layout(WL_SHM_FORMAT_ABGR8888) && !is_rgba_layout(WL_SHM_FORMAT_BGR888), "ABGR8888 is the RGBA memory layout"sv);
 
     check(!is_supported(WL_SHM_FORMAT_RGB565), "RGB565 is not claimed as supported"sv);
     check(convert_to_bgra(WL_SHM_FORMAT_XRGB8888, nullptr, 4, 1, 8).is_error(), "a stride shorter than a row is rejected"sv);

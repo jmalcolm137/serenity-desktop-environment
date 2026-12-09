@@ -9,8 +9,10 @@
 // Captures an output/window with the *standard* ext-image-copy-capture-v1
 // protocol and publishes the frames as a PipeWire video stream, which the
 // frontend hands to the requesting client. Buffers are DMA-BUF (zero-copy)
-// where the compositor and consumer support it, with a memfd/SHM fallback;
-// the stream is BGRA and can carry cursor metadata (SPA_META_Cursor).
+// where the compositor and consumer support it, with a memfd/SHM fallback.
+// The video format follows what the capture source renders into (BGRx/BGRA, or
+// RGBx/RGBA; a 24-bit source is converted to BGRx), and the stream can carry
+// cursor metadata (SPA_META_Cursor).
 //
 // The PipeWire producer mirrors KWin's screencast stream
 // (src/plugins/screencast/screencaststream.cpp): PW_STREAM_FLAG_DRIVER |
@@ -46,6 +48,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <gbm.h>
@@ -145,17 +148,34 @@ struct screencast_state {
     uint32_t capture_dmabuf_fourcc;
     uint64_t capture_dmabuf_modifiers[64];
     size_t capture_dmabuf_modifier_count;
+    // The wl_shm format the capture source renders into (0 = none advertised).
+    uint32_t capture_shm_format;
 
-    // Capture thread handshake: the PipeWire `process` callback queues a buffer
-    // and waits while the Wayland thread renders one frame into it.
-    pthread_mutex_t capture_mutex;
-    pthread_cond_t capture_cond;
+    // The stream drives itself (PW_STREAM_FLAG_DRIVER, as KWin's does): the
+    // Wayland thread dequeues a buffer, has the compositor render a frame into
+    // it, and queues it when the frame is ready. Capture is damage-driven, so on
+    // a static screen no frame arrives -- and nothing waits for one. The fields
+    // below are shared with the PipeWire thread under pw_thread_loop_lock.
     int wake_pipe[2];
     bool wayland_running;
     struct capture* active_capture;
-    struct portal_buffer* pending_buffer;
-    int pending_status; // 0 = in flight, 1 = ready, -1 = failed
-    bool capture_in_flight;
+    bool streaming;
+    struct pw_buffer* inflight_buffer; // dequeued, being rendered into
+    struct portal_buffer* inflight_pcb;
+    // Filled buffers waiting for the next processing cycle, which queues them
+    // (on_stream_process); a newer one replaces an undelivered older one.
+    struct pw_buffer* ready_frame;
+    struct pw_buffer* ready_cursor;
+    // When the last graph cycle was triggered (drive_graph).
+    uint64_t last_trigger_ns;
+    bool inflight_orphaned; // removed by PipeWire while in flight
+    struct portal_buffer* orphaned_pcb;
+    bool needs_fresh_session; // a new consumer after earlier frames: re-arm full damage
+    uint64_t frames_captured;
+    bool cursor_dirty; // metadata cursor moved or changed: send a cursor-only buffer
+    uint64_t last_capture_ns; // pacing to the advertised frame rate
+    uint64_t last_cursor_update_ns;
+    uint64_t retry_after_ns; // back off after a failed frame
     uint64_t frame_sequence;
 
     // Cursor metadata (metadata cursor mode).
@@ -179,7 +199,6 @@ struct screencast_state {
     int cursor_y;
     int cursor_hotspot_x;
     int cursor_hotspot_y;
-    int cursor_frames_since_refresh;
 
     pthread_t capture_thread;
     bool capture_thread_started;
@@ -203,6 +222,13 @@ struct portal_buffer {
     int stride;
     uint32_t fourcc;
     uint64_t modifier;
+    // memfd buffers whose capture format is 24-bit: the compositor renders into
+    // a staging wl_shm buffer of that format, converted to BGRx in `map`.
+    uint8_t* map;
+    uint8_t* staging_map;
+    size_t staging_size;
+    int staging_stride;
+    uint32_t staging_format;
 };
 
 struct session {
@@ -220,6 +246,9 @@ struct capture {
     struct screencast_state* state;
     struct ext_image_copy_capture_session_v1* session;
     struct ext_image_copy_capture_frame_v1* frame;
+    // Kept so the session can be recreated (restart_capture_session).
+    struct ext_image_capture_source_v1* source;
+    uint32_t options;
     int width;
     int height;
     uint32_t shm_format;
@@ -264,6 +293,33 @@ static uint32_t spa_video_format_to_fourcc(uint32_t spa_format)
         return DRM_FORMAT_BGRX8888;
     default:
         return DRM_FORMAT_INVALID;
+    }
+}
+
+// wl_shm codes equal the DRM fourccs except ARGB8888 (0) and XRGB8888 (1).
+static uint32_t shm_format_to_fourcc(uint32_t shm_format)
+{
+    switch (shm_format) {
+    case WL_SHM_FORMAT_ARGB8888:
+        return DRM_FORMAT_ARGB8888;
+    case WL_SHM_FORMAT_XRGB8888:
+        return DRM_FORMAT_XRGB8888;
+    default:
+        return shm_format;
+    }
+}
+
+// The video formats a memfd stream carries for a capture format: the capture's
+// own layout when it is 32-bit (no copy), else BGRx after conversion. The
+// opaque and alpha variants share a memory layout, so both are offered.
+static void memfd_stream_formats(uint32_t shm_format, uint32_t& preferred, uint32_t& alternative)
+{
+    if (Portal::ShmPixels::is_rgba_layout(shm_format)) {
+        preferred = SPA_VIDEO_FORMAT_RGBx;
+        alternative = SPA_VIDEO_FORMAT_RGBA;
+    } else {
+        preferred = SPA_VIDEO_FORMAT_BGRx;
+        alternative = SPA_VIDEO_FORMAT_BGRA;
     }
 }
 
@@ -335,6 +391,10 @@ static void portal_buffer_destroy(struct portal_buffer* pcb)
         wl_buffer_destroy(pcb->wl_buffer);
     if (pcb->bo)
         gbm_bo_destroy(pcb->bo);
+    if (pcb->map)
+        munmap(pcb->map, pcb->map_size);
+    if (pcb->staging_map)
+        munmap(pcb->staging_map, pcb->staging_size);
     if (pcb->fd >= 0)
         close(pcb->fd);
     free(pcb);
@@ -397,7 +457,14 @@ static void on_stream_add_buffer(void* data, struct pw_buffer* pw_buffer)
         }
     }
 
-    // memfd fallback.
+    // memfd fallback. The compositor only fills a wl_shm buffer in a format the
+    // capture source advertised (XRGB8888 under pixman; XBGR8888 or BGR888 under
+    // GLES2), so the buffer takes that format instead of a fixed ARGB8888, and
+    // the negotiated video format matches it (build_enum_formats).
+    uint32_t const capture_format = Portal::ShmPixels::is_supported(state->capture_shm_format)
+        ? state->capture_shm_format
+        : WL_SHM_FORMAT_ARGB8888;
+    bool const needs_conversion = Portal::ShmPixels::bytes_per_pixel(capture_format) != 4;
     int stride = state->stream_width * 4;
     size_t size = (size_t)stride * state->stream_height;
     int fd = memfd_create("sde-screencast", MFD_CLOEXEC);
@@ -409,9 +476,35 @@ static void on_stream_add_buffer(void* data, struct pw_buffer* pw_buffer)
     }
     pcb->fd = fd;
     pcb->stride = stride;
-    pcb->fourcc = DRM_FORMAT_ARGB8888;
     pcb->map_size = size;
-    pcb->wl_buffer = create_shm_wl_buffer(fd, state->stream_width, state->stream_height, stride, WL_SHM_FORMAT_ARGB8888);
+    if (needs_conversion) {
+        // A 24-bit capture: render into a staging buffer and convert to BGRx,
+        // the 32-bit layout every screencast consumer reads.
+        pcb->fourcc = DRM_FORMAT_XRGB8888;
+        void* map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        pcb->map = map == MAP_FAILED ? nullptr : static_cast<uint8_t*>(map);
+        pcb->staging_format = capture_format;
+        pcb->staging_stride = state->stream_width * Portal::ShmPixels::bytes_per_pixel(capture_format);
+        pcb->staging_size = (size_t)pcb->staging_stride * state->stream_height;
+        int staging_fd = memfd_create("sde-screencast-staging", MFD_CLOEXEC);
+        if (staging_fd >= 0 && ftruncate(staging_fd, (off_t)pcb->staging_size) == 0) {
+            void* staging = mmap(nullptr, pcb->staging_size, PROT_READ | PROT_WRITE, MAP_SHARED, staging_fd, 0);
+            if (staging != MAP_FAILED) {
+                pcb->staging_map = static_cast<uint8_t*>(staging);
+                pcb->wl_buffer = create_shm_wl_buffer(staging_fd, state->stream_width, state->stream_height,
+                    pcb->staging_stride, capture_format);
+            }
+        }
+        if (staging_fd >= 0)
+            close(staging_fd);
+        if (!pcb->map || !pcb->staging_map) {
+            portal_buffer_destroy(pcb);
+            return;
+        }
+    } else {
+        pcb->fourcc = shm_format_to_fourcc(capture_format);
+        pcb->wl_buffer = create_shm_wl_buffer(fd, state->stream_width, state->stream_height, stride, capture_format);
+    }
     if (!pcb->wl_buffer) {
         portal_buffer_destroy(pcb);
         return;
@@ -428,21 +521,40 @@ static void on_stream_add_buffer(void* data, struct pw_buffer* pw_buffer)
     spa_data->chunk->flags = SPA_CHUNK_FLAG_NONE;
     pcb->kind = PORTAL_BUFFER_MEMFD;
     pw_buffer->user_data = pcb;
-    fprintf(stderr, "xdg-desktop-portal-serenity: screencast add_buffer memfd %dx%d\n",
-        state->stream_width, state->stream_height);
+    fprintf(stderr, "xdg-desktop-portal-serenity: screencast add_buffer memfd %dx%d capture-format=0x%08x%s\n",
+        state->stream_width, state->stream_height, capture_format, needs_conversion ? " (converted to BGRx)" : "");
+}
+
+static void wake_capture_thread(struct screencast_state* state)
+{
+    ssize_t written = write(state->wake_pipe[1], "w", 1);
+    (void)written;
 }
 
 static void on_stream_remove_buffer(void* data, struct pw_buffer* pw_buffer)
 {
-    (void)data;
+    struct screencast_state* state = static_cast<struct screencast_state*>(data);
     struct portal_buffer* pcb = static_cast<struct portal_buffer*>(pw_buffer->user_data);
-    if (pcb) {
-        pw_buffer->user_data = nullptr;
-        portal_buffer_destroy(pcb);
+    pw_buffer->user_data = nullptr;
+    if (pw_buffer == state->ready_frame)
+        state->ready_frame = nullptr;
+    if (pw_buffer == state->ready_cursor)
+        state->ready_cursor = nullptr;
+    if (!pcb)
+        return;
+    if (pw_buffer == state->inflight_buffer) {
+        // The compositor is still rendering into this buffer's wl_buffer: free it
+        // when that frame finishes (frame_ready / frame_failed), not now.
+        state->inflight_orphaned = true;
+        state->orphaned_pcb = pcb;
+        return;
     }
+    portal_buffer_destroy(pcb);
 }
 
-static void write_stream_meta(struct screencast_state* state, struct spa_buffer* spa_buffer)
+// Header, damage and cursor metadata. A cursor-only buffer (no new frame, only
+// the metadata cursor changed) reports no damage.
+static void write_stream_meta(struct screencast_state* state, struct spa_buffer* spa_buffer, bool has_frame)
 {
     struct spa_meta_header* header = static_cast<struct spa_meta_header*>(spa_buffer_find_meta_data(spa_buffer, SPA_META_Header, sizeof(struct spa_meta_header)));
     if (header) {
@@ -457,7 +569,7 @@ static void write_stream_meta(struct screencast_state* state, struct spa_buffer*
     struct spa_meta* damage = spa_buffer_find_meta(spa_buffer, SPA_META_VideoDamage);
     if (damage) {
         struct spa_meta_region* region = static_cast<struct spa_meta_region*>(spa_meta_first(damage));
-        if (spa_meta_check(region, damage)) {
+        if (has_frame && spa_meta_check(region, damage)) {
             region->region.position = SPA_POINT(0, 0);
             region->region.size = SPA_RECTANGLE((uint32_t)state->stream_width, (uint32_t)state->stream_height);
             region++;
@@ -471,54 +583,34 @@ static void write_stream_meta(struct screencast_state* state, struct spa_buffer*
     write_cursor_meta(state, spa_buffer);
 }
 
+// A processing cycle (one we triggered as the driver, or the driver's own):
+// hand the newest filled buffer to the graph. The capture thread fills buffers
+// and drives the cycles; queueing happens here, as PipeWire's driving-stream
+// model asks. A pending cursor-only buffer goes out on the following cycle.
 static void on_stream_process(void* data)
 {
     struct screencast_state* state = static_cast<struct screencast_state*>(data);
-    struct pw_buffer* pw_buffer = pw_stream_dequeue_buffer(state->stream);
-    if (!pw_buffer)
-        return;
-    struct spa_buffer* spa_buffer = pw_buffer->buffer;
-    struct portal_buffer* pcb = static_cast<struct portal_buffer*>(pw_buffer->user_data);
-
-    if (!pcb || !pcb->wl_buffer || !state->wayland_running) {
-        fprintf(stderr, "xdg-desktop-portal-serenity: screencast process without buffer (pcb=%p wl=%p running=%d)\n",
-            (void*)pcb, pcb ? (void*)pcb->wl_buffer : nullptr, state->wayland_running);
-        spa_buffer->datas[0].chunk->size = 0;
-        pw_stream_queue_buffer(state->stream, pw_buffer);
-        return;
-    }
-
-    // Ask the Wayland thread to render one frame into this buffer, and wait.
-    pthread_mutex_lock(&state->capture_mutex);
-    state->pending_buffer = pcb;
-    state->pending_status = 0;
-    ssize_t written = write(state->wake_pipe[1], "w", 1);
-    (void)written;
-    while (state->pending_status == 0 && state->wayland_running)
-        pthread_cond_wait(&state->capture_cond, &state->capture_mutex);
-    int status = state->pending_status;
-    state->pending_buffer = nullptr;
-    pthread_mutex_unlock(&state->capture_mutex);
-
-    struct spa_data* spa_data = &spa_buffer->datas[0];
-    if (status == 1) {
-        spa_data->chunk->offset = 0;
-        spa_data->chunk->size = spa_data->maxsize;
-        spa_data->chunk->stride = pcb->stride;
-        spa_data->chunk->flags = SPA_CHUNK_FLAG_NONE;
-        write_stream_meta(state, spa_buffer);
-        if (!state->produced_first_buffer) {
-            state->produced_first_buffer = true;
-            fprintf(stderr, "xdg-desktop-portal-serenity: screencast first pipewire buffer (%dx%d, %s)\n",
-                state->stream_width, state->stream_height,
-                pcb->kind == PORTAL_BUFFER_DMABUF ? "DMA-BUF" : "memfd");
-        }
+    struct pw_buffer* pw_buffer = state->ready_frame;
+    if (pw_buffer) {
+        state->ready_frame = nullptr;
     } else {
-        spa_data->chunk->size = 0;
-        spa_data->chunk->flags = SPA_CHUNK_FLAG_CORRUPTED;
+        pw_buffer = state->ready_cursor;
+        state->ready_cursor = nullptr;
     }
+    if (pw_buffer)
+        pw_stream_queue_buffer(state->stream, pw_buffer);
+}
 
-    pw_stream_queue_buffer(state->stream, pw_buffer);
+// Make a filled buffer the next one the graph receives (pw loop locked).
+static void submit_ready_buffer(struct screencast_state* state, struct pw_buffer*& slot, struct pw_buffer* pw_buffer, uint64_t now)
+{
+    if (slot)
+        pw_stream_return_buffer(state->stream, slot); // superseded before delivery
+    slot = pw_buffer;
+    // A new picture starts a cycle at once rather than on the next tick.
+    state->last_trigger_ns = now;
+    if (pw_stream_is_driving(state->stream))
+        pw_stream_trigger_process(state->stream);
 }
 
 static void on_stream_state_changed(void* data, enum pw_stream_state old, enum pw_stream_state state, char const* error)
@@ -531,6 +623,16 @@ static void on_stream_state_changed(void* data, enum pw_stream_state old, enum p
         int node = pw_stream_get_node_id(s->stream);
         if (node > 0)
             s->stream_node_id = node;
+    }
+    bool const streaming = state == PW_STREAM_STATE_STREAMING;
+    if (streaming != s->streaming) {
+        s->streaming = streaming;
+        // A new capture session starts fully damaged, so its first frame arrives
+        // at once. A consumer that connects after earlier frames would otherwise
+        // wait for the screen to change before seeing anything.
+        if (streaming && s->frames_captured > 0)
+            s->needs_fresh_session = true;
+        wake_capture_thread(s);
     }
 }
 
@@ -655,9 +757,10 @@ static int build_enum_formats(struct screencast_state* state, struct spa_pod_bui
     const struct spa_pod** params, int width, int height)
 {
     int n = 0;
+    // The capture is exactly the source's size, so offer only that: as the
+    // driver, a size range would be fixated to the consumer's preference, and
+    // the compositor rejects a buffer that does not match the source.
     struct spa_rectangle size = SPA_RECTANGLE((uint32_t)width, (uint32_t)height);
-    struct spa_rectangle size_min = SPA_RECTANGLE(1, 1);
-    struct spa_rectangle size_max = SPA_RECTANGLE(16384, 16384);
     struct spa_fraction rate = SPA_FRACTION(30, 1);
 
     if (state->capture_has_dmabuf && state->dmabuf && state->gbm && state->dmabuf_enabled && state->capture_dmabuf_modifier_count > 0) {
@@ -671,8 +774,7 @@ static int build_enum_formats(struct screencast_state* state, struct spa_pod_bui
             spa_pod_builder_add(b, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video), 0);
             spa_pod_builder_add(b, SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), 0);
             spa_pod_builder_add(b, SPA_FORMAT_VIDEO_format, SPA_POD_Id(spa_format), 0);
-            spa_pod_builder_add(b, SPA_FORMAT_VIDEO_size,
-                SPA_POD_CHOICE_RANGE_Rectangle(SPA_POD_Rectangle(&size), SPA_POD_Rectangle(&size_min), SPA_POD_Rectangle(&size_max)), 0);
+            spa_pod_builder_add(b, SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&size), 0);
             spa_pod_builder_add(b, SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&rate), 0);
             spa_pod_builder_prop(b, SPA_FORMAT_VIDEO_modifier, SPA_POD_PROP_FLAG_MANDATORY);
             spa_pod_builder_long(b, modifier);
@@ -698,15 +800,18 @@ static int build_enum_formats(struct screencast_state* state, struct spa_pod_bui
         }
     }
 
-    // memfd fallback format, always offered.
+    // memfd fallback format, always offered: the layout the memfd buffers carry
+    // for this capture source (see on_stream_add_buffer).
+    uint32_t memfd_format = 0;
+    uint32_t memfd_alternative = 0;
+    memfd_stream_formats(state->capture_shm_format, memfd_format, memfd_alternative);
     struct spa_pod_frame frame;
     spa_pod_builder_push_object(b, &frame, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat);
     spa_pod_builder_add(b, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video), 0);
     spa_pod_builder_add(b, SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), 0);
     spa_pod_builder_add(b, SPA_FORMAT_VIDEO_format,
-        SPA_POD_CHOICE_ENUM_Id(3, SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_BGRx), 0);
-    spa_pod_builder_add(b, SPA_FORMAT_VIDEO_size,
-        SPA_POD_CHOICE_RANGE_Rectangle(SPA_POD_Rectangle(&size), SPA_POD_Rectangle(&size_min), SPA_POD_Rectangle(&size_max)), 0);
+        SPA_POD_CHOICE_ENUM_Id(3, memfd_format, memfd_format, memfd_alternative), 0);
+    spa_pod_builder_add(b, SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&size), 0);
     spa_pod_builder_add(b, SPA_FORMAT_VIDEO_framerate,
         SPA_POD_CHOICE_RANGE_Fraction(SPA_POD_Fraction(&rate), SPA_POD_Fraction(&rate), SPA_POD_Fraction(&rate)), 0);
     params[n++] = static_cast<const struct spa_pod*>(spa_pod_builder_pop(b, &frame));
@@ -800,8 +905,11 @@ static int start_pipewire_stream(int width, int height)
             SPA_PARAM_META_size, SPA_POD_Int((int)cursor_meta_size()));
     }
 
+    // The stream drives the graph: buffers are queued as frames arrive (see
+    // start_next_capture), instead of a processing cycle waiting on the screen.
     int result = pw_stream_connect(g_state.stream, PW_DIRECTION_OUTPUT, PW_ID_ANY,
-        PW_STREAM_FLAG_ALLOC_BUFFERS, (const struct spa_pod**)params, param_count);
+        static_cast<enum pw_stream_flags>(PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_ALLOC_BUFFERS),
+        (const struct spa_pod**)params, param_count);
     if (result < 0) {
         fprintf(stderr, "xdg-desktop-portal-serenity: pw_stream_connect failed: %d\n", result);
         pw_stream_destroy(g_state.stream);
@@ -927,16 +1035,67 @@ static void write_cursor_meta(struct screencast_state* state, struct spa_buffer*
 
 // --- Wayland capture --------------------------------------------------------
 
-// Complete the in-flight capture request (called on the Wayland thread).
-static void complete_pending_capture(struct screencast_state* state, int status)
+static uint64_t monotonic_ns()
 {
-    pthread_mutex_lock(&state->capture_mutex);
-    if (state->capture_in_flight) {
-        state->capture_in_flight = false;
-        state->pending_status = status;
-        pthread_cond_broadcast(&state->capture_cond);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+// The advertised (and paced) frame rate: build_enum_formats offers 30 fps.
+static constexpr uint64_t frame_interval_ns = 1000000000ull / 30;
+
+// The in-flight frame finished (Wayland thread): queue its buffer -- with the
+// picture, or empty and marked corrupted if the compositor failed it -- and
+// start a processing cycle so consumers receive it.
+static void finish_inflight_capture(struct screencast_state* state, bool ok)
+{
+    // Inflight buffers are never freed by remove_buffer, so the pcb stays valid
+    // here without the lock; convert before taking it.
+    struct portal_buffer* pcb = state->inflight_pcb;
+    if (ok && pcb && pcb->staging_map
+        && !Portal::ShmPixels::convert_rows_to_bgra(pcb->staging_format, pcb->staging_map, pcb->staging_stride,
+            pcb->map, pcb->stride, state->stream_width, state->stream_height))
+        ok = false;
+
+    struct portal_buffer* orphan = nullptr;
+    pw_thread_loop_lock(state->pw_loop);
+    struct pw_buffer* pw_buffer = state->inflight_buffer;
+    state->inflight_buffer = nullptr;
+    state->inflight_pcb = nullptr;
+    if (state->inflight_orphaned) {
+        // PipeWire dropped the buffer meanwhile (renegotiation, teardown).
+        state->inflight_orphaned = false;
+        orphan = state->orphaned_pcb;
+        state->orphaned_pcb = nullptr;
+        pw_buffer = nullptr;
     }
-    pthread_mutex_unlock(&state->capture_mutex);
+    if (pw_buffer && state->stream) {
+        struct spa_data* spa_data = &pw_buffer->buffer->datas[0];
+        if (ok && pcb) {
+            spa_data->chunk->offset = 0;
+            spa_data->chunk->size = spa_data->maxsize;
+            spa_data->chunk->stride = pcb->stride;
+            spa_data->chunk->flags = SPA_CHUNK_FLAG_NONE;
+            write_stream_meta(state, pw_buffer->buffer, true);
+            state->cursor_dirty = false;
+            state->frames_captured++;
+            if (!state->produced_first_buffer) {
+                state->produced_first_buffer = true;
+                fprintf(stderr, "xdg-desktop-portal-serenity: screencast first pipewire buffer (%dx%d, %s)\n",
+                    state->stream_width, state->stream_height,
+                    pcb->kind == PORTAL_BUFFER_DMABUF ? "DMA-BUF" : "memfd");
+            }
+            submit_ready_buffer(state, state->ready_frame, pw_buffer, monotonic_ns());
+        } else {
+            pw_stream_return_buffer(state->stream, pw_buffer);
+        }
+    }
+    pw_thread_loop_unlock(state->pw_loop);
+    if (orphan)
+        portal_buffer_destroy(orphan);
+    if (!ok)
+        state->retry_after_ns = monotonic_ns() + 100000000ull;
 }
 
 static void frame_transform(void* data, struct ext_image_copy_capture_frame_v1* frame, uint32_t transform)
@@ -972,16 +1131,17 @@ static void frame_ready(void* data, struct ext_image_copy_capture_frame_v1* fram
     }
     ext_image_copy_capture_frame_v1_destroy(frame);
     capture->frame = nullptr;
-    complete_pending_capture(capture->state, 1);
+    finish_inflight_capture(capture->state, true);
 }
 
 static void frame_failed(void* data, struct ext_image_copy_capture_frame_v1* frame, uint32_t reason)
 {
     struct capture* capture = static_cast<struct capture*>(data);
-    (void)reason;
+    if (reason != EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_STOPPED)
+        fprintf(stderr, "xdg-desktop-portal-serenity: screencast frame failed (reason %u)\n", reason);
     ext_image_copy_capture_frame_v1_destroy(frame);
     capture->frame = nullptr;
-    complete_pending_capture(capture->state, -1);
+    finish_inflight_capture(capture->state, false);
 }
 
 static const struct ext_image_copy_capture_frame_v1_listener frame_listener = {
@@ -1003,7 +1163,7 @@ static void capture_session_shm_format(void* data, struct ext_image_copy_capture
 {
     (void)session;
     struct capture* capture = static_cast<struct capture*>(data);
-    if (capture->shm_format == 0)
+    if (capture->shm_format == 0 || Portal::ShmPixels::is_preferred_over(format, capture->shm_format))
         capture->shm_format = format;
 }
 static void capture_session_dmabuf_device(void* data, struct ext_image_copy_capture_session_v1* session, struct wl_array* device)
@@ -1016,8 +1176,19 @@ static void capture_session_dmabuf_format(void* data, struct ext_image_copy_capt
 {
     (void)session;
     (void)data;
-    // Remember the first DMA-BUF format the compositor can render into.
-    if (g_state.capture_has_dmabuf)
+    // Pick a DMA-BUF format the stream can describe to consumers. wlroots lists the
+    // swapchain format first, which may have no SPA video equivalent (e.g. the
+    // 10-bit XRGB2101010); announcing such a buffer as BGRA scrambles the colours.
+    // Prefer the B,G,R,X layouts (always offered as fallbacks), then any other
+    // format with an SPA mapping.
+    auto rank = [](uint32_t fourcc) {
+        if (fourcc == DRM_FORMAT_XRGB8888 || fourcc == DRM_FORMAT_ARGB8888)
+            return 2;
+        return fourcc_to_spa_video_format(fourcc) != SPA_VIDEO_FORMAT_UNKNOWN ? 1 : 0;
+    };
+    if (rank(format) == 0)
+        return;
+    if (g_state.capture_has_dmabuf && rank(format) <= rank(g_state.capture_dmabuf_fourcc))
         return;
     g_state.capture_dmabuf_fourcc = format;
     g_state.capture_dmabuf_modifier_count = 0;
@@ -1041,9 +1212,14 @@ static void capture_session_done(void* data, struct ext_image_copy_capture_sessi
         fprintf(stderr, "xdg-desktop-portal-serenity: screencast session has no size\n");
         return;
     }
+    g_state.capture_shm_format = capture->shm_format;
+    fprintf(stderr, "xdg-desktop-portal-serenity: screencast capture formats shm=0x%08x dmabuf=0x%08x%s\n",
+        capture->shm_format, g_state.capture_dmabuf_fourcc, g_state.capture_has_dmabuf ? "" : " (none)");
+    if (!Portal::ShmPixels::is_supported(capture->shm_format) && !g_state.capture_has_dmabuf)
+        fprintf(stderr, "xdg-desktop-portal-serenity: screencast capture offers no usable buffer format\n");
     // Set up the cursor session first, so the Cursor metadata is advertised
-    // during stream negotiation. Then publish the PipeWire stream; frames are
-    // produced on demand (one per PipeWire process()).
+    // during stream negotiation. Then publish the PipeWire stream; the capture
+    // thread fills its buffers as frames arrive (start_next_capture).
     if (capture->cursor_mode == 4)
         setup_cursor_session(capture);
     if (g_state.stream_node_id <= 0)
@@ -1071,6 +1247,7 @@ static void cursor_session_enter(void* data, struct ext_image_copy_capture_curso
     (void)data;
     (void)session;
     g_state.cursor_visible = true;
+    g_state.cursor_dirty = true;
     cursor_capture_next();
 }
 static void cursor_session_leave(void* data, struct ext_image_copy_capture_cursor_session_v1* session)
@@ -1078,6 +1255,7 @@ static void cursor_session_leave(void* data, struct ext_image_copy_capture_curso
     (void)data;
     (void)session;
     g_state.cursor_visible = false;
+    g_state.cursor_dirty = true;
 }
 static void cursor_session_position(void* data, struct ext_image_copy_capture_cursor_session_v1* session, int32_t x, int32_t y)
 {
@@ -1085,6 +1263,7 @@ static void cursor_session_position(void* data, struct ext_image_copy_capture_cu
     (void)session;
     g_state.cursor_x = x;
     g_state.cursor_y = y;
+    g_state.cursor_dirty = true;
 }
 static void cursor_session_hotspot(void* data, struct ext_image_copy_capture_cursor_session_v1* session, int32_t x, int32_t y)
 {
@@ -1092,6 +1271,7 @@ static void cursor_session_hotspot(void* data, struct ext_image_copy_capture_cur
     (void)session;
     g_state.cursor_hotspot_x = x;
     g_state.cursor_hotspot_y = y;
+    g_state.cursor_dirty = true;
 }
 static const struct ext_image_copy_capture_cursor_session_v1_listener cursor_session_listener = {
     .enter = cursor_session_enter,
@@ -1111,7 +1291,7 @@ static void cursor_capture_shm_format(void* data, struct ext_image_copy_capture_
 {
     (void)session;
     (void)data;
-    if (g_state.cursor_shm_format == 0)
+    if (g_state.cursor_shm_format == 0 || Portal::ShmPixels::is_preferred_over(format, g_state.cursor_shm_format))
         g_state.cursor_shm_format = format;
 }
 static void cursor_capture_dmabuf_device(void* data, struct ext_image_copy_capture_session_v1* session, struct wl_array* device)
@@ -1156,29 +1336,32 @@ static void cursor_frame_ready(void* data, struct ext_image_copy_capture_frame_v
     g_state.cursor_frame = nullptr;
 
     if (g_state.cursor_map && g_state.cursor_width > 0 && g_state.cursor_height > 0) {
-        uint32_t fourcc = g_state.cursor_shm_format ? (uint32_t)g_state.cursor_shm_format : DRM_FORMAT_ARGB8888;
-        uint32_t spa_format = fourcc_to_spa_video_format(fourcc);
+        uint32_t const format = g_state.cursor_shm_format;
+        int const bpp = Portal::ShmPixels::bytes_per_pixel(format);
+        // The meta bitmap is RGBA (as KWin sends it). The source order depends on
+        // the advertised format: B,G,R(,A) for ARGB/XRGB/RGB888, R,G,B(,A) for
+        // ABGR/XBGR/BGR888. Only the A formats carry alpha.
+        bool const blue_first = Portal::ShmPixels::is_bgra_layout(format) || format == WL_SHM_FORMAT_RGB888;
+        bool const has_alpha = format == WL_SHM_FORMAT_ARGB8888 || format == WL_SHM_FORMAT_ABGR8888;
         int stride = g_state.cursor_stride;
         size_t row = (size_t)g_state.cursor_width * 4;
         size_t rows = (size_t)g_state.cursor_height;
-        uint8_t* dst = static_cast<uint8_t*>(realloc(g_state.cursor_bitmap, row * rows));
+        uint8_t* dst = bpp ? static_cast<uint8_t*>(realloc(g_state.cursor_bitmap, row * rows)) : nullptr;
         if (dst) {
             g_state.cursor_bitmap = dst;
             for (size_t y = 0; y < rows; ++y) {
                 uint8_t const* src = g_state.cursor_map + y * (size_t)stride;
                 uint8_t* out = g_state.cursor_bitmap + y * row;
-                for (int x = 0; x < g_state.cursor_width; ++x) {
-                    // wl_shm ARGB8888 is premultiplied BGRA in memory; the meta
-                    // bitmap is RGBA (as KWin sends it).
-                    out[x * 4 + 0] = src[x * 4 + 2];
-                    out[x * 4 + 1] = src[x * 4 + 1];
-                    out[x * 4 + 2] = src[x * 4 + 0];
-                    out[x * 4 + 3] = src[x * 4 + 3];
+                for (int x = 0; x < g_state.cursor_width; ++x, src += bpp) {
+                    out[x * 4 + 0] = blue_first ? src[2] : src[0];
+                    out[x * 4 + 1] = src[1];
+                    out[x * 4 + 2] = blue_first ? src[0] : src[2];
+                    out[x * 4 + 3] = has_alpha ? src[3] : 0xff;
                 }
             }
             g_state.cursor_bitmap_valid = true;
             g_state.cursor_bitmap_dirty = true;
-            (void)spa_format;
+            g_state.cursor_dirty = true;
         }
     }
 
@@ -1221,7 +1404,10 @@ static void cursor_capture_frame(void)
         return;
     if (g_state.cursor_width <= 0 || g_state.cursor_height <= 0)
         return;
-    int stride = g_state.cursor_width * 4;
+    uint32_t shm_format = g_state.cursor_shm_format ? g_state.cursor_shm_format : WL_SHM_FORMAT_ARGB8888;
+    if (!Portal::ShmPixels::is_supported(shm_format))
+        return;
+    int stride = g_state.cursor_width * Portal::ShmPixels::bytes_per_pixel(shm_format);
     size_t size = (size_t)stride * g_state.cursor_height;
     int fd = memfd_create("sde-cursor", MFD_CLOEXEC);
     if (fd < 0 || ftruncate(fd, (off_t)size) != 0) {
@@ -1234,7 +1420,6 @@ static void cursor_capture_frame(void)
         close(fd);
         return;
     }
-    uint32_t shm_format = g_state.cursor_shm_format ? g_state.cursor_shm_format : WL_SHM_FORMAT_ARGB8888;
     struct wl_shm_pool* pool = wl_shm_create_pool(g_state.shm, fd, (int)size);
     struct wl_buffer* buffer = wl_shm_pool_create_buffer(pool, 0, g_state.cursor_width, g_state.cursor_height, stride, shm_format);
     wl_shm_pool_destroy(pool);
@@ -1388,32 +1573,148 @@ static const struct wl_registry_listener registry_listener = {
     .global_remove = registry_global_remove,
 };
 
-// Start the pending capture request (a PipeWire process() waiting on a frame).
-// Runs on the Wayland thread, which owns the capture session.
-static void begin_pending_capture(struct screencast_state* state)
+// Recreate the capture session from the same source (Wayland thread). A new
+// session starts fully damaged, so it delivers a frame at once even when the
+// screen is static.
+static void restart_capture_session(struct screencast_state* state)
 {
-    pthread_mutex_lock(&state->capture_mutex);
-    if (!state->pending_buffer || state->capture_in_flight || !state->active_capture
-        || state->active_capture->frame || !state->active_capture->session) {
-        pthread_mutex_unlock(&state->capture_mutex);
-        return;
-    }
-    struct portal_buffer* pcb = state->pending_buffer;
     struct capture* capture = state->active_capture;
-    state->capture_in_flight = true;
-    pthread_mutex_unlock(&state->capture_mutex);
+    if (!capture || !capture->source || capture->frame)
+        return;
+    if (capture->session)
+        ext_image_copy_capture_session_v1_destroy(capture->session);
+    capture->session = ext_image_copy_capture_manager_v1_create_session(state->capture_manager, capture->source, capture->options);
+    ext_image_copy_capture_session_v1_add_listener(capture->session, &capture_session_listener, capture);
+    wl_display_flush(state->display);
+}
+
+static int remaining_ms(uint64_t until, uint64_t now)
+{
+    return until > now ? (int)((until - now + 999999) / 1000000) : 0;
+}
+
+// Dequeue a buffer and have the compositor render the next frame into it
+// (Wayland thread). Returns how long the capture thread may sleep before trying
+// again. The frame completes when the screen next changes (capture is
+// damage-driven); finish_inflight_capture() queues it.
+static int start_next_capture(struct screencast_state* state)
+{
+    struct capture* capture = state->active_capture;
+    if (!state->pw_loop || !capture || !capture->session || capture->frame)
+        return 200;
+    uint64_t const now = monotonic_ns();
+    if (now < state->retry_after_ns)
+        return remaining_ms(state->retry_after_ns, now);
+
+    pw_thread_loop_lock(state->pw_loop);
+    if (!state->stream || !state->streaming || state->inflight_buffer) {
+        pw_thread_loop_unlock(state->pw_loop);
+        return 200;
+    }
+    if (state->needs_fresh_session) {
+        state->needs_fresh_session = false;
+        pw_thread_loop_unlock(state->pw_loop);
+        restart_capture_session(state);
+        return 200;
+    }
+    if (now - state->last_capture_ns < frame_interval_ns) {
+        pw_thread_loop_unlock(state->pw_loop);
+        return remaining_ms(state->last_capture_ns + frame_interval_ns, now);
+    }
+    struct pw_buffer* pw_buffer = pw_stream_dequeue_buffer(state->stream);
+    if (!pw_buffer) {
+        // Every buffer is with the consumer; try again shortly.
+        pw_thread_loop_unlock(state->pw_loop);
+        return 10;
+    }
+    struct portal_buffer* pcb = static_cast<struct portal_buffer*>(pw_buffer->user_data);
+    if (!pcb || !pcb->wl_buffer) {
+        pw_stream_return_buffer(state->stream, pw_buffer);
+        pw_thread_loop_unlock(state->pw_loop);
+        return 10;
+    }
+    state->inflight_buffer = pw_buffer;
+    state->inflight_pcb = pcb;
+    state->last_capture_ns = now;
+    pw_thread_loop_unlock(state->pw_loop);
 
     capture->frame = ext_image_copy_capture_session_v1_create_frame(capture->session);
     ext_image_copy_capture_frame_v1_add_listener(capture->frame, &frame_listener, capture);
     ext_image_copy_capture_frame_v1_attach_buffer(capture->frame, pcb->wl_buffer);
+    // The buffers rotate, so this one holds an older frame: ask for all of it,
+    // not only what changed since the previous capture.
+    ext_image_copy_capture_frame_v1_damage_buffer(capture->frame, 0, 0, state->stream_width, state->stream_height);
     ext_image_copy_capture_frame_v1_capture(capture->frame);
+    return 200;
+}
+
+// Drive the graph at the advertised frame rate while streaming, as PipeWire's
+// timer-driven video sources do. The stream node is asynchronous (no
+// RT_PROCESS), so a buffer queued in one cycle reaches the consumer in a later
+// one; on a static screen nothing else would run that cycle, and a burst of
+// back-to-back triggers can finish before the consumer has had its turn. A
+// cycle with nothing new queued just gives the consumer no buffer. A triggered
+// cycle may also not complete (PipeWire asks drivers to retrigger), which the
+// steady rate covers too.
+static int drive_graph(struct screencast_state* state)
+{
+    if (!state->pw_loop)
+        return 200;
+    int timeout = 200;
+    pw_thread_loop_lock(state->pw_loop);
+    if (state->stream && state->streaming && pw_stream_is_driving(state->stream)) {
+        uint64_t const now = monotonic_ns();
+        if (now - state->last_trigger_ns >= frame_interval_ns) {
+            state->last_trigger_ns = now;
+            pw_stream_trigger_process(state->stream);
+        }
+        timeout = remaining_ms(state->last_trigger_ns + frame_interval_ns, now);
+    }
+    pw_thread_loop_unlock(state->pw_loop);
+    return timeout;
+}
+
+// Metadata cursor mode: the cursor moved or changed, but a static screen
+// produces no frame. Send its metadata in an empty buffer (as KWin does), at
+// most once per frame interval.
+static int send_cursor_update(struct screencast_state* state)
+{
+    if (!state->cursor_metadata || !state->cursor_dirty || !state->pw_loop)
+        return 200;
+    uint64_t const now = monotonic_ns();
+    if (now - state->last_cursor_update_ns < frame_interval_ns)
+        return remaining_ms(state->last_cursor_update_ns + frame_interval_ns, now);
+
+    int timeout = 200;
+    pw_thread_loop_lock(state->pw_loop);
+    if (state->stream && state->streaming) {
+        if (struct pw_buffer* pw_buffer = pw_stream_dequeue_buffer(state->stream)) {
+            struct spa_data* spa_data = &pw_buffer->buffer->datas[0];
+            spa_data->chunk->size = 0;
+            spa_data->chunk->flags = SPA_CHUNK_FLAG_CORRUPTED;
+            write_stream_meta(state, pw_buffer->buffer, false);
+            submit_ready_buffer(state, state->ready_cursor, pw_buffer, now);
+            state->cursor_dirty = false;
+            state->last_cursor_update_ns = now;
+        } else {
+            timeout = 10;
+        }
+    }
+    pw_thread_loop_unlock(state->pw_loop);
+    return timeout;
 }
 
 static void* capture_thread(void* data)
 {
     struct screencast_state* state = static_cast<struct screencast_state*>(data);
     while (state->wayland_running) {
-        begin_pending_capture(state);
+        int timeout = start_next_capture(state);
+        int const cursor_timeout = send_cursor_update(state);
+        if (cursor_timeout < timeout)
+            timeout = cursor_timeout;
+        int const drive_timeout = drive_graph(state);
+        if (drive_timeout < timeout)
+            timeout = drive_timeout;
         wl_display_dispatch_pending(state->display);
         while (wl_display_prepare_read(state->display) != 0) {
             if (wl_display_dispatch_pending(state->display) < 0)
@@ -1424,7 +1725,7 @@ static void* capture_thread(void* data)
             { wl_display_get_fd(state->display), POLLIN, 0 },
             { state->wake_pipe[0], POLLIN, 0 },
         };
-        int n = poll(fds, 2, 200);
+        int n = poll(fds, 2, timeout);
         if (n < 0) {
             wl_display_cancel_read(state->display);
             if (errno == EINTR)
@@ -1453,8 +1754,6 @@ static bool ensure_wayland(struct screencast_state* state)
     if (state->display)
         return true;
 
-    pthread_mutex_init(&state->capture_mutex, nullptr);
-    pthread_cond_init(&state->capture_cond, nullptr);
     if (pipe(state->wake_pipe) != 0)
         return false;
     fcntl(state->wake_pipe[0], F_SETFL, O_NONBLOCK);
@@ -1577,12 +1876,15 @@ static struct capture* begin_capture(struct screencast_state* state, struct sess
 
     struct capture* capture = allocate_capture();
     capture->state = state;
-    capture->shm_format = WL_SHM_FORMAT_XRGB8888;
+    // Filled from the session's shm_format events (capture_session_shm_format).
+    capture->shm_format = 0;
     capture->cursor_mode = session ? session->cursor_mode : 1;
 
-    // Reset the DMA-BUF constraint info for this session.
+    // Reset the buffer constraint info for this session.
     state->capture_has_dmabuf = false;
+    state->capture_dmabuf_fourcc = 0;
     state->capture_dmabuf_modifier_count = 0;
+    state->capture_shm_format = 0;
 
     // A chosen window when the compositor offers it; otherwise the primary output.
     struct ext_image_capture_source_v1* source = nullptr;
@@ -1603,9 +1905,9 @@ static struct capture* begin_capture(struct screencast_state* state, struct sess
     // capture (niri's "embedded" mode). 4 = metadata: capture the cursor
     // separately and describe it with SPA_META_Cursor (setup once the size is
     // known, in capture_session_done).
-    uint32_t options = (capture->cursor_mode == 2) ? EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS : 0;
-    capture->session = ext_image_copy_capture_manager_v1_create_session(state->capture_manager, source, options);
-    ext_image_capture_source_v1_destroy(source);
+    capture->options = (capture->cursor_mode == 2) ? EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS : 0;
+    capture->source = source;
+    capture->session = ext_image_copy_capture_manager_v1_create_session(state->capture_manager, source, capture->options);
     ext_image_copy_capture_session_v1_add_listener(capture->session, &capture_session_listener, capture);
 
     state->active_capture = capture;
