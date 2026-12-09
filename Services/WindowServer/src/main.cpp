@@ -869,7 +869,20 @@ ErrorOr<int> serenity_main(Main::Arguments arguments)
     Core::EventLoop::register_signal(SIGTERM, [&loop](int) { loop.quit(0); });
     Core::EventLoop::register_signal(SIGINT, [&loop](int) { loop.quit(0); });
 
-    int result = loop.exec();
+    // The Wayland loop is driven from its fd (display_notifier), but a Wayland idle
+    // source does not make that fd readable -- and wlr_output_schedule_frame()
+    // schedules the frame as one. A scene change made from a LibCore callback (the
+    // wallpaper/theme watchers, a timer, WindowManagerServer IPC) therefore stayed
+    // unpainted until unrelated Wayland traffic woke the loop: on an idle desktop a
+    // new wallpaper appeared only when the pointer next moved, and a screencast saw
+    // no frame for it. Run pending idle sources, and flush what callbacks sent to
+    // clients, after every LibCore iteration, before it sleeps again.
+    loop.spin_until([&] {
+        wl_event_loop_dispatch_idle(wayland_loop);
+        wl_display_flush_clients(server->display);
+        return false;
+    });
+    int result = 0;
     // Stop and release the repeating timers while the Core event loop is still
     // alive. Leaving them registered until process exit leaks the event-loop
     // timer registration (Valgrind: 96 bytes definitely lost).
