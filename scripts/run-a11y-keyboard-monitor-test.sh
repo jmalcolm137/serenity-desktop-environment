@@ -52,10 +52,19 @@ sde_test_wait_log "$RUNTIME/comp.log" "toplevel mapped title='Keyboard Monitor T
 # Give the app focus (a new toplevel is focused on map, but let the seat settle).
 sleep 0.5
 
+# Each call creates a new virtual keyboard. The focused app must bind its new
+# wl_keyboard before it can receive keys, so warm up with a harmless Shift (as
+# the other input tests do); otherwise, under load, the press raced the
+# capability change and only the release arrived.
 inject_key() {
     env WAYLAND_DISPLAY="$SOCK" "$VI" --extent 1280 720 \
+        --key 42 press --key 42 release --sleep 400 \
         --key 30 press --sleep 60 --key 30 release --linger 100 >/dev/null 2>&1 || true
 }
+
+# Presses of the injected key only (evdev KEY_A is the app's key=73): the Shift
+# warm-up is not grabbed, so it reaches the app and must not be counted.
+app_key_downs() { grep -c 'APP KEY down key=73 ' "$APP_LOG" 2>/dev/null || true; }
 
 wait_ready() {
     local log="$1"
@@ -76,12 +85,17 @@ run_screen_reader() {
 
 echo "=== WatchKeyboard: reported and still delivered ==="
 WATCH_LOG="$RUNTIME/watch.log"
-run_screen_reader "$WATCH_LOG" --watch 1500
+run_screen_reader "$WATCH_LOG" --watch 3000
 sleep 0.2
-BEFORE_DOWN="$(grep -c 'APP KEY down' "$APP_LOG" 2>/dev/null || true)"
+BEFORE_DOWN="$(app_key_downs)"
 inject_key
 wait "$READER_PID" 2>/dev/null || true
-AFTER_DOWN="$(grep -c 'APP KEY down' "$APP_LOG" 2>/dev/null || true)"
+# The app logs asynchronously; give it time to catch up.
+for _ in $(seq 1 30); do
+    [[ "$(app_key_downs)" -gt "$BEFORE_DOWN" ]] && break
+    sleep 0.1
+done
+AFTER_DOWN="$(app_key_downs)"
 
 sde_test_expect "the screen reader saw the key press" grep -q 'KEY released=0 .*keysym=97 ' "$WATCH_LOG"
 sde_test_expect "the screen reader saw the key release" grep -q 'KEY released=1 .*keysym=97 ' "$WATCH_LOG"
@@ -89,12 +103,13 @@ sde_test_expect "the app also received the watched key" test "$((AFTER_DOWN - BE
 
 echo "=== SetKeyGrabs: reported, not delivered ==="
 GRAB_LOG="$RUNTIME/grab.log"
-run_screen_reader "$GRAB_LOG" --grab 1500 97
+run_screen_reader "$GRAB_LOG" --grab 3000 97
 sleep 0.2
-BEFORE_GRAB="$(grep -c 'APP KEY down' "$APP_LOG" 2>/dev/null || true)"
+BEFORE_GRAB="$(app_key_downs)"
 inject_key
 wait "$READER_PID" 2>/dev/null || true
-AFTER_GRAB="$(grep -c 'APP KEY down' "$APP_LOG" 2>/dev/null || true)"
+sleep 1 # time for a (wrongly) delivered key to reach the app's log
+AFTER_GRAB="$(app_key_downs)"
 
 sde_test_expect "the screen reader saw the grabbed key" grep -q 'KEY released=0 .*keysym=97 ' "$GRAB_LOG"
 sde_test_expect "the app did not receive the grabbed key" test "$((AFTER_GRAB - BEFORE_GRAB))" -eq 0
