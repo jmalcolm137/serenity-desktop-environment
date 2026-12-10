@@ -73,4 +73,4 @@ sde_test_check "$RUNTIME/comp.log" "tablet tool in proximity" "the virtual pen r
 sde_test_check "$RUNTIME/comp.log" "tablet tool out of proximity" "the virtual pen left proximity"
 sde_test_no_fault "$RUNTIME/comp.log" "$RUNTIME/client.log"
 
-sde_test_finish "$RUNTIME/client.log"
+sde_test_finish "$RUNTIME/client.log" "$RUNTIME/vi.log"

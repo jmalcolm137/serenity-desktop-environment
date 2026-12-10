@@ -22,8 +22,6 @@ sde_test_export_roots
 # shellcheck source=../../libgui-wayland/scripts/lib/build-peer.sh
 . "$LIBGUI_WAYLAND_ROOT/scripts/lib/build-peer.sh"
 
-WLROOTS_SRC="${WLROOTS_SRC:-$SDE_ROOT/third_party/wlroots}"
-TOOLS_BUILD="$SDE_ROOT/build/input-test"
 APP_PID=""
 PEER_PID=""
 VK_PID=""
@@ -35,25 +33,16 @@ build_wl_clipboard_peer "$PEER" >/dev/null
 
 # virtual-input-test brings up a keyboard; a seat with no devices has no serials
 # and a compliant compositor rejects selection requests.
-mkdir -p "$TOOLS_BUILD"
-VK_XML="$WLROOTS_SRC/protocol/virtual-keyboard-unstable-v1.xml"
-VP_XML="$WLROOTS_SRC/protocol/wlr-virtual-pointer-unstable-v1.xml"
-wayland-scanner client-header "$VK_XML" "$TOOLS_BUILD/virtual-keyboard-unstable-v1-client-protocol.h"
-wayland-scanner private-code  "$VK_XML" "$TOOLS_BUILD/virtual-keyboard-unstable-v1-protocol.c"
-wayland-scanner client-header "$VP_XML" "$TOOLS_BUILD/wlr-virtual-pointer-unstable-v1-client-protocol.h"
-wayland-scanner private-code  "$VP_XML" "$TOOLS_BUILD/wlr-virtual-pointer-unstable-v1-protocol.c"
-cc -O2 -I "$TOOLS_BUILD" \
-    "$SDE_ROOT/Tools/testing/virtual-input-test.c" \
-    "$TOOLS_BUILD/virtual-keyboard-unstable-v1-protocol.c" \
-    "$TOOLS_BUILD/wlr-virtual-pointer-unstable-v1-protocol.c" \
-    $(pkg-config --cflags --libs wayland-client xkbcommon) \
-    -o "$TOOLS_BUILD/virtual-input-test"
+# The shared virtual-input tool, built by CMake into build/input-test. This test
+# used to compile a keyboard/pointer-only copy over it, which broke tests running
+# alongside that inject touch or tablet input.
+VI="$("$SDE_ROOT/scripts/build-virtual-input.sh" | tail -1)"
 
 chmod 700 "$RUNTIME"
 export SDE_STATE_DIR="$RUNTIME"
 sde_test_compositor LIBWM_WM_PORTAL_PATH="$RUNTIME/wm"
 
-env WAYLAND_DISPLAY="$SOCK" "$TOOLS_BUILD/virtual-input-test" --linger 20000 > "$RUNTIME/keyboard.log" 2>&1 &
+env WAYLAND_DISPLAY="$SOCK" "$VI" --linger 20000 > "$RUNTIME/keyboard.log" 2>&1 &
 VK_PID=$!
 sleep 0.5
 
