@@ -123,7 +123,9 @@ fail=0
 checked=0
 mapped=0
 
-# check_client <label> <app_id> <expected title or empty> <command...>
+# check_client <label> <app_id[|app_id...]> <expected title or empty> <command...>
+#   Alternatives separated by | cover toolkits whose app_id depends on how the
+#   distribution installs them.
 check_client() {
     local label="$1"
     local app_id="$2"
@@ -170,8 +172,14 @@ check_client() {
     CURRENT_PID=$!
 
     line=""
+    local candidate
+    local -a app_ids
+    IFS='|' read -r -a app_ids <<< "$app_id"
     for _ in $(seq 1 200); do
-        line="$(grep -aF 'toplevel mapped' "$RUNTIME/comp.log" | grep -aF "app_id='$app_id'" | tail -1 || true)"
+        for candidate in "${app_ids[@]}"; do
+            line="$(grep -aF 'toplevel mapped' "$RUNTIME/comp.log" | grep -aF "app_id='$candidate'" | tail -1 || true)"
+            [[ -n "$line" ]] && break
+        done
         [[ -n "$line" ]] && break
         kill -0 "$CURRENT_PID" 2>/dev/null || break
         sleep 0.1
@@ -209,7 +217,7 @@ check_client() {
             echo "  FAIL: $label mapped but the previous window was not deactivated"
             fail=1
         else
-            echo "  ok: $label ($title, app_id '$app_id')"
+            echo "  ok: $label ($title, app_id '$candidate')"
             checked=$((checked + 1))
         fi
     fi
@@ -228,7 +236,10 @@ check_client gtk3 "gtk3-widget-factory" "gtk3-widget-factory" gtk3-widget-factor
 # rule; assert what the installed toolkit actually sets.
 check_client gtk4 "gtk4-widget-factory" "GTK Widget Factory" gtk4-widget-factory
 check_client qt5 "org.qt-project.qmlscene" "SDE Qt5 conformance" qmlscene "$RUNTIME/qt5.qml"
-check_client qt6 "org.qt-project.qml6" "SDE Qt6 conformance" qml6 "$RUNTIME/qt6.qml"
+# Qt derives the app_id from the executable's real name. Where qml6 is a
+# symlink to Qt's own `qml` binary (Arch's qt6-declarative), it is
+# org.qt-project.qml.
+check_client qt6 "org.qt-project.qml6|org.qt-project.qml" "SDE Qt6 conformance" qml6 "$RUNTIME/qt6.qml"
 check_client firefox "firefox" "" firefox \
     --new-instance --no-remote --profile "$RUNTIME/firefox-profile" about:blank
 
