@@ -702,6 +702,18 @@ while :; do
     trap 'restart_requested=1; [ -n "${comp_pid:-}" ] && kill -TERM "${comp_pid:-}" 2>/dev/null || true' HUP
     echo "SDE session: supervisor ready"
 
+    # Watchdog: restart a wedged compositor (event loop blocked). Backgrounded so
+    # the blocking `wait` below stays responsive to SIGTERM. Started now, not after
+    # the socket/autostart/restore work: those waits add up to 10s or more, and a
+    # compositor that wedges during startup must be caught as well. The heartbeat
+    # file was removed above, and a missing file is not treated as stale, so the
+    # watchdog does not act before the new compositor's first beat.
+    watchdog_pid=""
+    if [ "$WATCHDOG_SECONDS" -gt 0 ]; then
+        watch_compositor_hang "$comp_pid" &
+        watchdog_pid=$!
+    fi
+
     # Idle-to-lock (optional): wait briefly for the compositor socket, then arm
     # the portable idle daemon against it.
     if [ "$IDLE_SECONDS" -gt 0 ] && [ -x "$IDLE_BIN" ]; then
@@ -736,18 +748,11 @@ while :; do
         fi
     fi
 
-    # Then the applications the previous compositor had open (R4.2).
+    # Then the applications the previous compositor had open (R4.2). The socket
+    # wait above already ran in this iteration; waiting again only added another
+    # 5s when the socket never appeared.
     if [ "$RUN_RESTORE" = "1" ] && [ "$stopping" -eq 0 ] && [ "$restart_requested" -eq 0 ]; then
-        wait_for_socket || true
         run_restore
-    fi
-
-    # Watchdog: restart a wedged compositor (event loop blocked). Backgrounded so
-    # the blocking `wait` below stays responsive to SIGTERM.
-    watchdog_pid=""
-    if [ "$WATCHDOG_SECONDS" -gt 0 ]; then
-        watch_compositor_hang "$comp_pid" &
-        watchdog_pid=$!
     fi
 
     wait "$comp_pid"
