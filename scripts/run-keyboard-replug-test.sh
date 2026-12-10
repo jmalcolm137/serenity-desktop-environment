@@ -29,7 +29,9 @@ sde_test_compositor LIBWM_WM_PORTAL_PATH="$RUNTIME/wm"
 
 # How often the client has reported a seat without a usable keyboard: once at
 # startup (no keyboard exists yet), and once more each time it lets go of one.
-keyboardless() { grep -cF "(pointer=true, keyboard=false)" "$RUNTIME/client.log" 2>/dev/null || true; }
+# Matched without the closing parenthesis: the trace line has grown fields
+# (", touch=false") and may grow more.
+keyboardless() { grep -cF "(pointer=true, keyboard=false" "$RUNTIME/client.log" 2>/dev/null || true; }
 
 sde_test_client env WAYLAND_DISPLAY="$SOCK" \
     SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$SERENITY/Base/res}" \
