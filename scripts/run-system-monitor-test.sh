@@ -64,41 +64,55 @@ check_no_fault() {
 # the per-process Open files and Memory map views, built from /proc/<pid>/{fd,
 # fdinfo,smaps}. The Unveiled paths tab is removed on Linux (unveil is a
 # SerenityOS-only mechanism). This runs first, before any other windows have
-# been mapped, so the main window is at the compositor's default (top-left).
+# been mapped.
 PROC_LOG="$RUNTIME/sysmon-proc.log"
 env WAYLAND_DISPLAY="$SOCK" \
     LD_LIBRARY_PATH="$BUILD/lib" \
     SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$SERENITY/Base/res}" \
     LIBWM_TRACE=1 \
-    timeout 25 "$SYSTEM_MONITOR" -t processes > "$PROC_LOG" 2>&1 &
+    timeout 60 "$SYSTEM_MONITOR" -t processes > "$PROC_LOG" 2>&1 &
 SYSMON_PID=$!
-sleep 3
+for _ in $(seq 1 100); do
+    grep -q "toplevel mapped title='System Monitor'" "$RUNTIME/comp.log" 2>/dev/null && break
+    sleep 0.1
+done
 
 opened=0
-# Focus the window, then double-click a row in the process list.
-for attempt in 1 2; do
-    for y in 96 112 80 128 144; do
-        for x in 120 200 60 280; do
-            env WAYLAND_DISPLAY="$SOCK" "$VIRTUAL_INPUT" --extent 1280 720 \
-                --move $x $y --button 0x110 press --button 0x110 release --sleep 60 \
-                --button 0x110 press --button 0x110 release --sleep 450 >/dev/null 2>&1 || true
-            sleep 0.5
-            if grep -q "title='PID" "$PROC_LOG"; then
-                opened=1
-                break 3
-            fi
-        done
-    done
-    # Keyboard fallback: select the first row and activate it.
+process_window_open() { grep -q "title='PID" "$PROC_LOG"; }
+
+# Keyboard first: the newly mapped window has focus, Down selects the first
+# process row and Return opens its window. Clicking was the only path before,
+# at guessed coordinates; the window is not at the top-left (the compositor
+# places new windows), so the clicks landed on the toolbar and header instead of
+# a row. Each injector creates a new virtual keyboard, so warm up with Shift:
+# the first key otherwise races the client binding its new wl_keyboard.
+for attempt in 1 2 3 4 5 6; do
     env WAYLAND_DISPLAY="$SOCK" "$VIRTUAL_INPUT" --extent 1280 720 \
+        --key 42 press --key 42 release --sleep 400 \
         --key 108 press --key 108 release --sleep 120 \
         --key 28 press --key 28 release --sleep 500 >/dev/null 2>&1 || true
-    sleep 0.6
-    if grep -q "title='PID" "$PROC_LOG"; then
-        opened=1
-        break
-    fi
+    for _ in $(seq 1 10); do
+        process_window_open && { opened=1; break 2; }
+        sleep 0.2
+    done
+    kill -0 "$SYSMON_PID" 2>/dev/null || break
 done
+
+# Fallback: double-click process rows, relative to where the window was placed.
+if [[ "$opened" -eq 0 ]] && kill -0 "$SYSMON_PID" 2>/dev/null; then
+    read -r WIN_X WIN_Y <<<"$(sed -nE "s/.*placed new window 'System Monitor' at ([0-9]+),([0-9]+).*/\\1 \\2/p" "$RUNTIME/comp.log" | head -1)"
+    WIN_X="${WIN_X:-0}"
+    WIN_Y="${WIN_Y:-0}"
+    for y in 96 112 128 144; do
+        for x in 120 200; do
+            env WAYLAND_DISPLAY="$SOCK" "$VIRTUAL_INPUT" --extent 1280 720 \
+                --move $((WIN_X + x)) $((WIN_Y + y)) --button 0x110 press --button 0x110 release --sleep 60 \
+                --button 0x110 press --button 0x110 release --sleep 450 >/dev/null 2>&1 || true
+            sleep 0.5
+            process_window_open && { opened=1; break 2; }
+        done
+    done
+fi
 
 echo "--- SystemMonitor process window ---"
 if [[ "$opened" -eq 1 ]]; then
