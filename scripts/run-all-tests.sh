@@ -331,6 +331,7 @@ run_one_test() {
         SDE_XWAYLAND=0 \
         SDE_USER_DIRS_UPDATE=0 \
         SDE_XDG_DATA_UPDATE=0 \
+        SDE_SESSION_AUTOSTART=0 \
         timeout -k 10 "$(timeout_of "$SDE_ROOT/scripts/$name")" bash "$SDE_ROOT/scripts/$name" > "$log" 2>&1; then
         status="PASS"
     else

@@ -38,11 +38,13 @@ EOF
 chmod +x "$RUNTIME/compositor"
 
 # An autostart entry that records the *session* environment (what an app sees).
-mkdir -p "$RUNTIME/autostart"
+# Exec quotes with double quotes: the Desktop Entry spec has no single quotes, so
+# sde-autostart passes them through literally (sh would then run "'env").
+mkdir -p "$RUNTIME/autostart" "$RUNTIME/xdg-config-dirs"
 cat > "$RUNTIME/autostart/env.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Exec=sh -c 'env > $RUNTIME/session-env.txt'
+Exec=sh -c "env > $RUNTIME/session-env.txt"
 EOF
 
 echo "== (A) session environment is set =="
@@ -51,6 +53,7 @@ env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
     SDE_SESSION_COMPOSITOR="$RUNTIME/compositor" \
     SDE_SESSION_AUTOSTART=1 \
     SDE_SESSION_AUTOSTART_DIR="$RUNTIME/autostart" \
+    XDG_CONFIG_DIRS="$RUNTIME/xdg-config-dirs" \
     SDE_SESSION_PID_FILE="$RUNTIME/session.pid" \
     XDG_RUNTIME_DIR="$RUNTIME" \
     "$SDE" > "$RUNTIME/session.log" 2>&1 || true

@@ -85,8 +85,13 @@ Hidden=true
 Exec=touch $RUNTIME/should-not-run
 EOF
 
+# The system autostart directories ($XDG_CONFIG_DIRS) would add the host's own
+# entries; give the session an empty one.
+mkdir -p "$RUNTIME/xdg-config-dirs"
 env SDE_SESSION_COMPOSITOR="sleep 0.5" \
+    SDE_SESSION_AUTOSTART=1 \
     SDE_SESSION_AUTOSTART_DIR="$RUNTIME/autostart" \
+    XDG_CONFIG_DIRS="$RUNTIME/xdg-config-dirs" \
     SDE_SESSION_RESTART_DELAY=0 \
     "$SDE" > "$RUNTIME/session-a.log" 2>&1 || true
 cat "$RUNTIME/session-a.log"
@@ -544,6 +549,7 @@ env SDE_SESSION_COMPOSITOR="sleep 0.4" \
     SDE_SESSION_COMPOSITOR_SAFE="sleep 0.4" \
     SDE_SESSION_AUTOSTART=1 \
     SDE_SESSION_AUTOSTART_DIR="$RUNTIME/autostart-j" \
+    XDG_CONFIG_DIRS="$RUNTIME/xdg-config-dirs" \
     SDE_SESSION_SAFE_MODE=1 \
     SDE_SESSION_RESTART_DELAY=0 \
     "$SDE" > "$RUNTIME/session-j.log" 2>&1 || true

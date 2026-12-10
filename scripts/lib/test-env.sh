@@ -55,3 +55,10 @@ unset _sde_test_env_dir
 export SDE_XWAYLAND=0
 export SDE_USER_DIRS_UPDATE=0
 export SDE_XDG_DATA_UPDATE=0
+
+# No session autostart. sde-session.sh runs XDG Autostart by default, and the
+# spec adds every $XDG_CONFIG_DIRS/autostart (/etc/xdg/autostart) to the user's
+# directory, so a test session launched the host's own applets and dialogs onto
+# the developer's desktop. A test that exercises autostart sets
+# SDE_SESSION_AUTOSTART=1 and points XDG_CONFIG_DIRS at a private directory.
+export SDE_SESSION_AUTOSTART=0
