@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include "Capture.h"
 #include "Compositor.h"
 #include "InputCapture.h"
 #include "LayerShell.h"
@@ -291,11 +290,8 @@ static void output_commit(wl_listener* listener, void* data)
     auto& server = *output->server;
 
     auto* event = static_cast<wlr_output_event_commit*>(data);
+    (void)event;
 
-    // R5 accessibility (docs/29): the Magnifier's capture is answered from a frame
-    // that is actually on screen, so it needs the buffer this commit presents.
-    if (event->state && (event->state->committed & WLR_OUTPUT_STATE_BUFFER))
-        serve_pending_captures(server, output->output, event->state->buffer);
     // Read the new box, but keep the old one: a disable empties it, and the windows
     // are still where they were, so the migration below needs to know where the
     // output *was*. (Getting this order wrong is how the first version of this

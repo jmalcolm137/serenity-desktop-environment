@@ -277,10 +277,10 @@ static ErrorOr<void> initialize(Server& server)
     wlr_content_type_manager_v1_create(server.display, 1);
     wlr_tearing_control_manager_v1_create(server.display, 1);
     // R6: more standard protocols wlroots implements; advertising them is all
-    // that is needed (solid-colour buffers, per-surface opacity, modal dialogs).
+    // that is needed (solid-colour buffers, per-surface opacity).
+    // xdg-dialog-v1 is initialized in XdgShell.cpp so modal state is wired.
     wlr_single_pixel_buffer_manager_v1_create(server.display);
     wlr_alpha_modifier_v1_create(server.display);
-    wlr_xdg_wm_dialog_v1_create(server.display, 1);
     // R6 presentation-time: frame feedback (presented events). Fed from
     // output_frame() via wlr_presentation_surface_textured_on_output().
     wlr_presentation_create(server.display, server.backend, 2);
@@ -300,6 +300,7 @@ static ErrorOr<void> initialize(Server& server)
 
     if (auto* security_context_manager = wlr_security_context_manager_v1_create(server.display)) {
         g_security_context_manager = security_context_manager;
+        server.security_context_manager = security_context_manager;
         g_security_context_commit.notify = security_context_committed;
         wl_signal_add(&security_context_manager->events.commit, &g_security_context_commit);
         dbgln("WindowServer: security-context-v1 enabled");

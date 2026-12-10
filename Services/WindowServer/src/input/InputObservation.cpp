@@ -13,9 +13,9 @@
 // a position observer per toplevel, reconstructed into output coordinates with
 // the surface origin. wlmaker has a similar implementation.
 //
-// It is a privileged interface -- it reveals the global pointer -- so a client
-// must already have bound the session's serenity-window protocol (the shim
-// always has by the time a tracker starts).
+// It is a privileged interface -- it reveals the global pointer -- so sandboxed
+// clients (those connected via security-context-v1) are denied access; any
+// unsandboxed session client may use it without binding serenity-window.
 
 #include "Compositor.h"
 #include "DragAndDrop.h"
@@ -45,15 +45,11 @@ struct InputObservation {
 
 InputObservation s_observation;
 
-bool client_is_session_client(Server& server, wl_client* client)
+bool client_is_sandboxed(Server& server, wl_client* client)
 {
-    // The same clients that speak serenity-window: the applications the desktop
-    // itself hosts, not arbitrary third-party compositor clients.
-    for (auto* manager : server.serenity_window_managers) {
-        if (wl_resource_get_client(manager) == client)
-            return true;
-    }
-    return false;
+    if (!server.security_context_manager)
+        return false;
+    return wlr_security_context_manager_v1_lookup_client(server.security_context_manager, client) != nullptr;
 }
 
 void observer_resource_destroy(wl_resource* resource)
@@ -127,9 +123,9 @@ void manager_create_pointer_observer(wl_client* client, wl_resource* resource,
     auto* server = static_cast<Server*>(wl_resource_get_user_data(resource));
     if (!server)
         return;
-    if (!client_is_session_client(*server, client)) {
+    if (client_is_sandboxed(*server, client)) {
         wl_resource_post_error(resource, WL_DISPLAY_ERROR_INVALID_METHOD,
-            "input observation requires the serenity-window protocol");
+            "input observation is not available to sandboxed clients");
         return;
     }
     if (wl_resource_get_interface(pointer_resource) != &wl_pointer_interface) {

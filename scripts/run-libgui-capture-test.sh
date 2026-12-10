@@ -47,7 +47,7 @@ sde_test_check "$RUNTIME/capture.log" 'screenshot region 200x200' "a requested r
 sde_test_check "$RUNTIME/capture.log" 'sync requests answered .*around_cursor=true' "the Magnifier's capture returned an image"
 sde_test_check "$RUNTIME/capture.log" 'sync requests answered .*around_location=true' "the Magnifier's locked-location capture returned an image"
 sde_test_check "$RUNTIME/capture.log" 'color under cursor #[0-9a-f]{6}' "the colour under the pointer was sampled"
-sde_test_check "$RUNTIME/comp.log" 'capture served' "the compositor served the capture"
+sde_test_check "$RUNTIME/capture.log" 'ext-image-copy-capture served' "the standard ext-image-copy-capture-v1 path served the capture"
 
 sde_test_stop_compositor
 sde_test_no_fault "$RUNTIME/comp.log" "$RUNTIME/capture.log"

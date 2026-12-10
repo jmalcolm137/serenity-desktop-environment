@@ -9,14 +9,12 @@
 #include "Frame.h"
 #include "Resources.h"
 #include "SerenityWindow.h"
-#include "Capture.h"
 #include "Wallpaper.h"
 #include "WindowManager.h"
 #include "XdgShell.h"
 
 #include <AK/StringBuilder.h>
 #include <LibCore/ConfigFile.h>
-#include <WindowServer/WindowMode.h>
 
 #include <fcntl.h>
 #include <string.h>
@@ -69,83 +67,6 @@ void serenity_window_toplevel_destroyed(Toplevel& toplevel)
     toplevel.chrome = nullptr;
 }
 
-// set_icon: the client supplies its window icon as memory-mappable pixels
-// (SerenityOS Window::icon()). wl_shm ARGB8888 is little-endian B,G,R,A, which
-// matches Gfx::BitmapFormat::BGRA8888.
-static void serenity_toplevel_set_icon(wl_client*, wl_resource* resource, int32_t width, int32_t height, int32_t stride, uint32_t format, int32_t fd)
-{
-    auto* chrome = static_cast<SerenityChrome*>(wl_resource_get_user_data(resource));
-    Toplevel* toplevel = chrome ? chrome->toplevel : nullptr;
-    if (!toplevel) {
-        if (fd >= 0)
-            close(fd);
-        return;
-    }
-
-    // width 0 (or an unusable descriptor) clears the icon.
-    if (width <= 0 || height <= 0 || stride <= 0 || fd < 0) {
-        if (fd >= 0)
-            close(fd);
-        toplevel->icon = g_default_window_icon;
-        WindowManager::emit_window_icon(*toplevel);
-        toplevel_update_frame(*toplevel);
-        return;
-    }
-    if (format != 0) { // WL_SHM_FORMAT_ARGB8888
-        warnln("WindowServer: unsupported window icon format {}", format);
-        close(fd);
-        return;
-    }
-
-    size_t const size = static_cast<size_t>(stride) * static_cast<size_t>(height);
-    void* mapping = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
-    if (mapping != MAP_FAILED) {
-        if (auto bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { width, height }); !bitmap.is_error()) {
-            auto& created = *bitmap.value();
-            for (int y = 0; y < height; ++y)
-                memcpy(created.scanline(y), static_cast<u8 const*>(mapping) + static_cast<size_t>(y) * stride, min(static_cast<size_t>(stride), static_cast<size_t>(created.pitch())));
-            toplevel->icon = bitmap.release_value();
-            dbgln("WindowServer: composed window icon {}x{} for wm_id={}", width, height, toplevel->wm_id);
-        }
-        munmap(mapping, size);
-    }
-    close(fd);
-    WindowManager::emit_window_icon(*toplevel);
-    toplevel_update_frame(*toplevel);
-}
-
-// set_window_mode: the client's SerenityOS WindowMode (0 modeless, 1 passive,
-// 2 render-above, 3 blocking). A blocking window is a modal dialog: it preempts
-// its modal chain, so input behind it is blocked and it cannot be minimized
-// (SerenityOS Window::blocking_modal_window()).
-static void serenity_toplevel_set_window_mode(wl_client*, wl_resource* resource, uint32_t mode)
-{
-    auto* chrome = static_cast<SerenityChrome*>(wl_resource_get_user_data(resource));
-    Toplevel* toplevel = chrome ? chrome->toplevel : nullptr;
-    if (!toplevel)
-        return;
-
-    toplevel->modal = mode == static_cast<uint32_t>(WindowServer::WindowMode::Blocking);
-    // The transient parent is the xdg toplevel's parent (set by the client).
-    toplevel->transient_parent = nullptr;
-    if (toplevel->xdg_toplevel && toplevel->xdg_toplevel->parent) {
-        for (auto& other : toplevel->server->toplevels) {
-            if (other->xdg_toplevel == toplevel->xdg_toplevel->parent) {
-                toplevel->transient_parent = other.ptr();
-                break;
-            }
-        }
-    }
-    dbgln("WindowServer: toplevel wm_id={} window mode {} (modal={}, transient={})",
-        toplevel->wm_id, mode, toplevel->modal, toplevel->transient_parent ? toplevel->transient_parent->wm_id : 0);
-    // A dialog sits above its parent.
-    if (toplevel->transient_parent)
-        wlr_scene_node_raise_to_top(&toplevel->scene_tree->node);
-    // A modal blocks (or unblocks) the other windows: re-report them all.
-    for (auto& other : toplevel->server->toplevels)
-        WindowManager::emit_window_state(*other);
-}
-
 // set_launch_origin: the rect the launcher handed the application (SerenityOS's
 // __libgui_launch_origin_rect). The compositor animates the window out of it when
 // the toplevel maps (Window::start_launch_animation).
@@ -191,21 +112,6 @@ static void serenity_toplevel_set_always_on_top(wl_client*, wl_resource* resourc
     dbgln("WindowServer: toplevel wm_id={} always-on-top={}", toplevel->wm_id, toplevel->always_on_top);
 }
 
-static void serenity_toplevel_set_frameless(wl_client*, wl_resource* resource, int32_t frameless)
-{
-    auto* chrome = static_cast<SerenityChrome*>(wl_resource_get_user_data(resource));
-    Toplevel* toplevel = chrome ? chrome->toplevel : nullptr;
-    if (!toplevel)
-        return;
-
-    bool const value = frameless != 0;
-    if (toplevel->frameless == value)
-        return;
-    toplevel->frameless = value;
-    toplevel_update_frame(*toplevel);
-    dbgln("WindowServer: toplevel wm_id={} frameless={}", toplevel->wm_id, value);
-}
-
 static void serenity_toplevel_set_position(wl_client*, wl_resource* resource, int32_t x, int32_t y)
 {
     auto* chrome = static_cast<SerenityChrome*>(wl_resource_get_user_data(resource));
@@ -234,13 +140,10 @@ static void serenity_toplevel_set_position(wl_client*, wl_resource* resource, in
 }
 
 static struct serenity_toplevel_interface const s_serenity_toplevel_implementation = {
-    .set_icon = serenity_toplevel_set_icon,
     .destroy = serenity_toplevel_request_destroy,
-    .set_window_mode = serenity_toplevel_set_window_mode,
     .set_launch_origin = serenity_toplevel_set_launch_origin,
     .set_menubar_inset = serenity_toplevel_set_menubar_inset,
     .set_always_on_top = serenity_toplevel_set_always_on_top,
-    .set_frameless = serenity_toplevel_set_frameless,
     .set_position = serenity_toplevel_set_position,
 };
 
@@ -276,7 +179,7 @@ static void serenity_window_manager_get_toplevel(wl_client* client, wl_resource*
         dbgln("WindowServer: get_toplevel for an unknown surface; returning an inert handle");
     }
 
-    auto* chrome = wl_resource_create(client, &serenity_toplevel_interface, min(wl_resource_get_version(resource), 6u), id);
+    auto* chrome = wl_resource_create(client, &serenity_toplevel_interface, 1, id);
     if (!chrome) {
         wl_client_post_no_memory(client);
         return;
@@ -297,7 +200,6 @@ static void serenity_window_manager_get_toplevel(wl_client* client, wl_resource*
 
 static void serenity_window_manager_resource_destroy(wl_resource* resource)
 {
-    forget_capture_requests(resource);
     if (auto* server = static_cast<Server*>(wl_resource_get_user_data(resource)))
         server->serenity_window_managers.remove_first_matching([&](auto* candidate) { return candidate == resource; });
 }
@@ -534,27 +436,11 @@ static void serenity_window_manager_set_host_setting(wl_client*, wl_resource* re
         broadcast_host_settings(*server);
 }
 
-// R5 accessibility (docs/29): one capture of a screen region for the Magnifier.
-// Pushed back as `captured`; see the protocol description for why this is a push.
-static void serenity_window_manager_request_capture(wl_client*, wl_resource* resource, uint32_t serial, int32_t x, int32_t y, int32_t width, int32_t height)
-{
-    auto* data = wl_resource_get_user_data(resource);
-    if (!data)
-        return;
-    auto& server = *static_cast<Server*>(data);
-    queue_capture_request(resource, serial, { x, y, width, height });
-    // A capture is answered from a committed output frame. A static screen (which
-    // is exactly when `shot` runs) produces no further commits on its own, so ask
-    // for one now; otherwise the request would wait for unrelated damage and the
-    // caller's timeout would expire.
-    for (auto& output : server.outputs)
-        wlr_output_schedule_frame(output->output);
-}
-
 static void serenity_window_manager_bind(wl_client* client, void* data, uint32_t version, uint32_t id)
 {
+    (void)version;
     auto& server = *static_cast<Server*>(data);
-    auto* resource = wl_resource_create(client, &serenity_window_manager_interface, min(version, 6u), id);
+    auto* resource = wl_resource_create(client, &serenity_window_manager_interface, 1, id);
     if (!resource) {
         wl_client_post_no_memory(client);
         return;
@@ -563,7 +449,6 @@ static void serenity_window_manager_bind(wl_client* client, void* data, uint32_t
         .set_host_setting = serenity_window_manager_set_host_setting,
         .set_wallpaper = serenity_window_manager_set_wallpaper,
         .get_toplevel = serenity_window_manager_get_toplevel,
-        .request_capture = serenity_window_manager_request_capture,
     };
     wl_resource_set_implementation(resource, &implementation, &server, serenity_window_manager_resource_destroy);
     server.serenity_window_managers.append(resource);
@@ -583,5 +468,5 @@ static void serenity_window_manager_bind(wl_client* client, void* data, uint32_t
 
 void initialize_serenity_window(Server& server)
 {
-    wl_global_create(server.display, &serenity_window_manager_interface, 6, &server, serenity_window_manager_bind);
+    wl_global_create(server.display, &serenity_window_manager_interface, 1, &server, serenity_window_manager_bind);
 }

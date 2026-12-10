@@ -33,19 +33,19 @@ mkdir -p "$LIBWM_SESSION_DIR/portal"
 sde_test_compositor SDE_XWAYLAND=0 SERENITY_RES_ROOT="$RES_ROOT"
 sleep 1
 
-sde_test_client env WAYLAND_DISPLAY="$SOCK" LIBWM_APP_BIN_DIR="$BUILD/bin" SERENITY_RES_ROOT="$RES_ROOT" \
+sde_test_client env WAYLAND_DISPLAY="$SOCK" LIBWM_TRACE=1 LIBWM_APP_BIN_DIR="$BUILD/bin" SERENITY_RES_ROOT="$RES_ROOT" \
     LD_LIBRARY_PATH="$BUILD/lib" timeout 20 "$APP" > "$RUNTIME/app.log" 2>&1
 APP_PID=$SDE_TEST_CLIENT_PID
 sleep 4
 
 echo "=== captures served ==="
-grep -aE "capture served" "$RUNTIME/comp.log" | head -3 || true
+grep -aE "ext-image-copy-capture served" "$RUNTIME/app.log" | head -3 || true
 sde_test_check "$RUNTIME/comp.log" "toplevel mapped title='Magnifier'" "the Magnifier maps a window"
 # The app captures on every display-link tick, so several served captures over the
 # wait prove the loop is alive, not just that one request went through.
-SERVED=$(grep -ac 'capture served' "$RUNTIME/comp.log" || true)
+SERVED=$(grep -ac 'ext-image-copy-capture served' "$RUNTIME/app.log" || true)
 sde_test_expect "the compositor served more than one capture ($SERVED)" test "${SERVED:-0}" -ge 2
-sde_test_refute "$RUNTIME/comp.log" "capture served 0x0" "the capture was not empty"
+sde_test_refute "$RUNTIME/app.log" "ext-image-copy-capture served 0x0" "the capture was not empty"
 sde_test_expect "the Magnifier is still running" kill -0 "$APP_PID"
 
 sde_test_finish "$RUNTIME/app.log"

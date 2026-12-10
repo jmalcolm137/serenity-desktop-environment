@@ -76,12 +76,12 @@ fail=0
 check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
 
 echo "=== modal ==="
-grep -E "window mode|deactivated|minimize animation" "$MODAL_LOG" | head || true
+grep -E "modal=|deactivated|minimize animation" "$MODAL_LOG" | head || true
 
 # Focus changes *after* the modal is established would come from the click.
-AFTER_MODAL="$(awk '/window mode 3 \(modal=true/{f=1; next} f' "$MODAL_LOG")"
+AFTER_MODAL="$(awk '/modal=true/{f=1; next} f' "$MODAL_LOG")"
 
-check "the modal is created as a blocking window" "grep -q 'window mode 3 (modal=true' \"$MODAL_LOG\""
+check "the modal is created as a blocking window" "grep -q 'modal=true' \"$MODAL_LOG\""
 check "clicking behind the modal does not focus that window" "! grep -q \"window 'SDE Modal' deactivated\" <<< \"\$AFTER_MODAL\""
 check "the modal cannot be minimized" "! grep -q 'minimize animation' \"$MODAL_LOG\""
 

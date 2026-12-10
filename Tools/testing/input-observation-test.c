@@ -23,7 +23,6 @@
 #include <wayland-client.h>
 
 #include "ext-input-observation-v1-client-protocol.h"
-#include "serenity-window-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 
 static struct wl_display* display;
@@ -34,7 +33,6 @@ static struct zwlr_layer_shell_v1* layer_shell;
 static struct wl_seat* seat;
 static struct wl_pointer* pointer;
 static struct ext_input_observation_manager_v1* observation_manager;
-static struct serenity_window_manager* serenity_manager;
 static struct wl_surface* surface;
 static struct zwlr_layer_surface_v1* layer_surface;
 static struct ext_input_position_observer_v1* observer;
@@ -53,8 +51,6 @@ static void registry_global(void*, struct wl_registry* registry, uint32_t name, 
         seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 5 ? version : 5);
     else if (strcmp(interface, ext_input_observation_manager_v1_interface.name) == 0)
         observation_manager = wl_registry_bind(registry, name, &ext_input_observation_manager_v1_interface, 1);
-    else if (strcmp(interface, serenity_window_manager_interface.name) == 0)
-        serenity_manager = wl_registry_bind(registry, name, &serenity_window_manager_interface, version < 4 ? version : 4);
 }
 
 static void registry_global_remove(void*, struct wl_registry*, uint32_t) { }
@@ -173,12 +169,10 @@ int main(void)
     wl_registry_add_listener(registry, &registry_listener, NULL);
     wl_display_roundtrip(display);
 
-    // The observer is privileged: a client must already speak the session's
-    // serenity-window protocol (LibWM binds it for every application).
-    if (!compositor || !shm || !layer_shell || !seat || !observation_manager || !serenity_manager) {
-        fprintf(stderr, "INPUT-OBSERVATION: missing globals (compositor=%p shm=%p layer=%p seat=%p observation=%p serenity=%p)\n",
+    if (!compositor || !shm || !layer_shell || !seat || !observation_manager) {
+        fprintf(stderr, "INPUT-OBSERVATION: missing globals (compositor=%p shm=%p layer=%p seat=%p observation=%p)\n",
             (void*)compositor, (void*)shm, (void*)layer_shell, (void*)seat,
-            (void*)observation_manager, (void*)serenity_manager);
+            (void*)observation_manager);
         return 1;
     }
 

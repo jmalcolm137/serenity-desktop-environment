@@ -204,8 +204,7 @@ add_executable(WindowServer
     src/chrome/WindowMenu.cpp
     src/chrome/WindowSwitcher.cpp
     src/chrome/XWaylandFrame.cpp
-    # Output layout, modes and screen capture.
-    src/output/Capture.cpp
+    # Output layout and modes.
     src/output/Output.cpp
     src/output/OutputManagement.cpp
     # Session lifecycle, lock, idle and taskbar applets.

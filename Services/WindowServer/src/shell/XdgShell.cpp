@@ -826,6 +826,80 @@ static void toplevel_tag_description(wl_listener*, void* data)
         toplevel->tag_description = event->description ? event->description : "";
 }
 
+// --- xdg-dialog-v1 (modal dialogs) ----------------------------------------
+
+struct DialogHandle {
+    Server* server { nullptr };
+    wlr_xdg_dialog_v1* dialog { nullptr };
+    wl_listener set_modal { };
+    wl_listener destroy { };
+};
+
+static Server* g_xdg_dialog_server = nullptr;
+static wl_listener g_xdg_dialog_new = {};
+static bool g_xdg_dialog_listener_installed = false;
+
+static void apply_dialog_modal(Server& server, wlr_xdg_toplevel* xdg_toplevel, bool modal)
+{
+    Toplevel* toplevel = nullptr;
+    for (auto& candidate : server.toplevels) {
+        if (candidate->xdg_toplevel == xdg_toplevel) {
+            toplevel = candidate.ptr();
+            break;
+        }
+    }
+    if (!toplevel)
+        return;
+
+    toplevel->modal = modal;
+    toplevel->transient_parent = nullptr;
+    if (toplevel->xdg_toplevel && toplevel->xdg_toplevel->parent) {
+        for (auto& other : server.toplevels) {
+            if (other->xdg_toplevel == toplevel->xdg_toplevel->parent) {
+                toplevel->transient_parent = other.ptr();
+                break;
+            }
+        }
+    }
+    dbgln("WindowServer: toplevel wm_id={} modal={} (transient={})",
+        toplevel->wm_id, toplevel->modal, toplevel->transient_parent ? toplevel->transient_parent->wm_id : 0);
+    if (toplevel->transient_parent)
+        wlr_scene_node_raise_to_top(&toplevel->scene_tree->node);
+    for (auto& other : server.toplevels)
+        WindowManager::emit_window_state(*other);
+}
+
+static void dialog_handle_set_modal(wl_listener* listener, void*)
+{
+    DialogHandle* handle = nullptr;
+    handle = wl_container_of(listener, handle, set_modal);
+    apply_dialog_modal(*handle->server, handle->dialog->xdg_toplevel, handle->dialog->modal);
+}
+
+static void dialog_handle_destroy(wl_listener* listener, void*)
+{
+    DialogHandle* handle = nullptr;
+    handle = wl_container_of(listener, handle, destroy);
+    apply_dialog_modal(*handle->server, handle->dialog->xdg_toplevel, false);
+    wl_list_remove(&handle->set_modal.link);
+    wl_list_remove(&handle->destroy.link);
+    delete handle;
+}
+
+static void server_new_xdg_dialog(wl_listener*, void* data)
+{
+    if (!g_xdg_dialog_server)
+        return;
+    auto* wlr_dialog = static_cast<wlr_xdg_dialog_v1*>(data);
+    auto* handle = new DialogHandle { g_xdg_dialog_server, wlr_dialog, {}, {} };
+    handle->set_modal.notify = dialog_handle_set_modal;
+    wl_signal_add(&wlr_dialog->events.set_modal, &handle->set_modal);
+    handle->destroy.notify = dialog_handle_destroy;
+    wl_signal_add(&wlr_dialog->events.destroy, &handle->destroy);
+    if (wlr_dialog->modal)
+        apply_dialog_modal(*g_xdg_dialog_server, wlr_dialog->xdg_toplevel, true);
+}
+
 void initialize_xdg_shell(Server& server)
 {
     server.xdg_shell = wlr_xdg_shell_create(server.display, 3);
@@ -837,6 +911,13 @@ void initialize_xdg_shell(Server& server)
     if (auto* decoration_manager = wlr_xdg_decoration_manager_v1_create(server.display)) {
         server.new_toplevel_decoration.notify = server_new_toplevel_decoration;
         wl_signal_add(&decoration_manager->events.new_toplevel_decoration, &server.new_toplevel_decoration);
+    }
+
+    if (auto* dialog_manager = wlr_xdg_wm_dialog_v1_create(server.display, 1)) {
+        g_xdg_dialog_server = &server;
+        g_xdg_dialog_new.notify = server_new_xdg_dialog;
+        wl_signal_add(&dialog_manager->events.new_dialog, &g_xdg_dialog_new);
+        g_xdg_dialog_listener_installed = true;
     }
 
     if (auto* tag_manager = wlr_xdg_toplevel_tag_manager_v1_create(server.display, 1)) {
@@ -851,8 +932,13 @@ void initialize_xdg_shell(Server& server)
 
 void finish_xdg_shell(Server& server)
 {
-    // wlroots asserts the tag manager's signal lists are empty when the display
-    // is destroyed; our listeners are on the manager, not the Server.
+    // wlroots asserts the manager signal lists are empty when the display
+    // is destroyed; our listeners are on the managers, not the Server.
+    if (g_xdg_dialog_listener_installed) {
+        wl_list_remove(&g_xdg_dialog_new.link);
+        g_xdg_dialog_listener_installed = false;
+        g_xdg_dialog_server = nullptr;
+    }
     if (g_toplevel_tag_listeners_installed) {
         wl_list_remove(&g_toplevel_tag_set.link);
         wl_list_remove(&g_toplevel_tag_description.link);

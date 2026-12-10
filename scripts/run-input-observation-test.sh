@@ -20,11 +20,8 @@ mkdir -p "$TOOLS_BUILD"
 
 WP="$(pkg-config --variable=pkgdatadir wayland-protocols)"
 OBSERVATION_XML="$SDE_ROOT/Services/WindowServer/protocol/ext-input-observation-v1.xml"
-SERENITY_XML="$SDE_ROOT/Services/WindowServer/protocol/serenity-window.xml"
 wayland-scanner client-header "$OBSERVATION_XML" "$TOOLS_BUILD/ext-input-observation-v1-client-protocol.h"
 wayland-scanner private-code "$OBSERVATION_XML" "$TOOLS_BUILD/ext-input-observation-v1-protocol.c"
-wayland-scanner client-header "$SERENITY_XML" "$TOOLS_BUILD/serenity-window-client-protocol.h"
-wayland-scanner private-code "$SERENITY_XML" "$TOOLS_BUILD/serenity-window-protocol.c"
 XDG_XML="$WP/stable/xdg-shell/xdg-shell.xml"
 wayland-scanner client-header "$XDG_XML" "$TOOLS_BUILD/xdg-shell-client-protocol.h"
 wayland-scanner private-code "$XDG_XML" "$TOOLS_BUILD/xdg-shell-protocol.c"
@@ -33,7 +30,6 @@ wayland-scanner private-code "$WLROOTS_SRC/protocol/wlr-layer-shell-unstable-v1.
 cc -O2 -I "$TOOLS_BUILD" \
     "$SDE_ROOT/Tools/testing/input-observation-test.c" \
     "$TOOLS_BUILD/ext-input-observation-v1-protocol.c" \
-    "$TOOLS_BUILD/serenity-window-protocol.c" \
     "$TOOLS_BUILD/xdg-shell-protocol.c" \
     "$TOOLS_BUILD/wlr-layer-shell-unstable-v1-protocol.c" \
     $(pkg-config --cflags --libs wayland-client) \

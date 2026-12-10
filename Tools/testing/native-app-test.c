@@ -20,6 +20,8 @@
 #include "presentation-time-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "xdg-decoration-client-protocol.h"
+#include "xdg-dialog-v1-client-protocol.h"
+#include "xdg-toplevel-icon-v1-client-protocol.h"
 
 static struct wl_display* display;
 static struct wl_compositor* compositor;
@@ -35,9 +37,14 @@ static struct xdg_toplevel* toplevel;
 static int want_server_side_decorations;
 static struct zxdg_decoration_manager_v1* decoration_manager;
 static struct zxdg_toplevel_decoration_v1* toplevel_decoration;
-// --blocking: report SerenityOS WindowMode::Blocking (a modal dialog) over
-// serenity-window, so the compositor blocks the windows behind it.
+// --blocking: mark this toplevel as a modal dialog via xdg-dialog-v1,
+// so the compositor blocks the windows behind it.
 static int want_blocking;
+static struct xdg_wm_dialog_v1* dialog_manager;
+static struct xdg_dialog_v1* xdg_dialog;
+static struct xdg_toplevel_icon_manager_v1* icon_manager;
+static struct xdg_toplevel_icon_v1* toplevel_icon;
+static struct wl_buffer* icon_buffer;
 // The toplevel title (--title), so a test can tell two instances apart.
 static char const* g_title = "SDE Native Test";
 static int width = 320;
@@ -211,9 +218,8 @@ static struct xdg_toplevel_listener const toplevel_listener = { toplevel_configu
 static struct wl_seat* seat;
 static struct wl_keyboard* keyboard;
 
-// The serenity-window chrome handle, so we can send the compositor our icon.
+// The serenity-window handle (used only for --launch-origin).
 static struct serenity_window_manager* window_manager;
-static struct serenity_toplevel* serenity_toplevel_handle;
 // --launch-origin x y w h: report the rect we were "launched" from, so the
 // compositor animates the window out of it (SerenityOS start_launch_animation).
 static int g_launch_origin[4] = { 0, 0, 0, 0 };
@@ -263,6 +269,10 @@ static void registry_global(void* data, struct wl_registry* registry, uint32_t n
         fractional_scale_manager = wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1);
     } else if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0 && want_server_side_decorations) {
         decoration_manager = wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1);
+    } else if (strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
+        dialog_manager = wl_registry_bind(registry, name, &xdg_wm_dialog_v1_interface, 1);
+    } else if (strcmp(interface, xdg_toplevel_icon_manager_v1_interface.name) == 0) {
+        icon_manager = wl_registry_bind(registry, name, &xdg_toplevel_icon_manager_v1_interface, 1);
     }
 }
 
@@ -367,13 +377,18 @@ int main(int argc, char** argv)
     wl_display_roundtrip(display);
     wl_display_roundtrip(display);
 
-    // Send our window icon over serenity-window so the compositor can show it in
-    // the titlebar and the Alt+Tab switcher (a 16x16 ARGB8888 green square).
-    if (window_manager) {
-        serenity_toplevel_handle = serenity_window_manager_get_toplevel(window_manager, surface);
-        // --blocking: report SerenityOS WindowMode::Blocking (a modal dialog).
-        if (want_blocking)
-            serenity_toplevel_set_window_mode(serenity_toplevel_handle, 3);
+    // --blocking: mark as modal via standard xdg-dialog-v1.
+    if (want_blocking && dialog_manager) {
+        xdg_dialog = xdg_wm_dialog_v1_get_xdg_dialog(dialog_manager, toplevel);
+        if (xdg_dialog) {
+            xdg_dialog_v1_set_modal(xdg_dialog);
+            wl_display_flush(display);
+        }
+    }
+
+    // Send our window icon via standard xdg-toplevel-icon-v1 so the compositor
+    // can show it in the titlebar and the Alt+Tab switcher (16x16 ARGB8888 green).
+    if (icon_manager && shm) {
         int const iw = 16, ih = 16, istride = iw * 4;
         int ifd = memfd_create("native-app-icon", 0);
         if (ifd >= 0 && ftruncate(ifd, istride * ih) == 0) {
@@ -383,9 +398,16 @@ int main(int argc, char** argv)
                     ((uint32_t*)pixels)[i] = 0xFF00C000; // ARGB: opaque green
                 munmap(pixels, istride * ih);
             }
-            serenity_toplevel_set_icon(serenity_toplevel_handle, iw, ih, istride, 0, ifd);
+            struct wl_shm_pool* pool = wl_shm_create_pool(shm, ifd, istride * ih);
+            icon_buffer = wl_shm_pool_create_buffer(pool, 0, iw, ih, istride, WL_SHM_FORMAT_ARGB8888);
+            wl_shm_pool_destroy(pool);
             close(ifd);
+            toplevel_icon = xdg_toplevel_icon_manager_v1_create_icon(icon_manager);
+            xdg_toplevel_icon_v1_add_buffer(toplevel_icon, icon_buffer, 1);
+            xdg_toplevel_icon_manager_v1_set_icon(icon_manager, toplevel, toplevel_icon);
             wl_display_flush(display);
+        } else if (ifd >= 0) {
+            close(ifd);
         }
     }
 

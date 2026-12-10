@@ -46,6 +46,12 @@ wayland-scanner private-code  "$FRAC_XML"  "$TOOLS_BUILD/fractional-scale-v1-pro
 DECO_XML="$(pkg-config --variable=pkgdatadir wayland-protocols)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml"
 wayland-scanner client-header "$DECO_XML"  "$TOOLS_BUILD/xdg-decoration-client-protocol.h"
 wayland-scanner private-code  "$DECO_XML"  "$TOOLS_BUILD/xdg-decoration-protocol.c"
+DIALOG_XML="$(pkg-config --variable=pkgdatadir wayland-protocols)/staging/xdg-dialog/xdg-dialog-v1.xml"
+wayland-scanner client-header "$DIALOG_XML" "$TOOLS_BUILD/xdg-dialog-v1-client-protocol.h"
+wayland-scanner private-code  "$DIALOG_XML" "$TOOLS_BUILD/xdg-dialog-v1-protocol.c"
+ICON_XML="$(pkg-config --variable=pkgdatadir wayland-protocols)/staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml"
+wayland-scanner client-header "$ICON_XML"  "$TOOLS_BUILD/xdg-toplevel-icon-v1-client-protocol.h"
+wayland-scanner private-code  "$ICON_XML"  "$TOOLS_BUILD/xdg-toplevel-icon-v1-protocol.c"
 cc -O2 -I "$TOOLS_BUILD" \
     "$SDE_ROOT/Tools/testing/layer-shell-test.c" \
     "$TOOLS_BUILD/wlr-layer-shell-unstable-v1-protocol.c" \
@@ -59,6 +65,8 @@ cc -O2 -I "$TOOLS_BUILD" \
     "$TOOLS_BUILD/presentation-time-protocol.c" \
     "$TOOLS_BUILD/fractional-scale-v1-protocol.c" \
     "$TOOLS_BUILD/xdg-decoration-protocol.c" \
+    "$TOOLS_BUILD/xdg-dialog-v1-protocol.c" \
+    "$TOOLS_BUILD/xdg-toplevel-icon-v1-protocol.c" \
     $(pkg-config --cflags --libs wayland-client) \
     -o "$TOOLS_BUILD/native-app-test"
 cc -O2 -I "$TOOLS_BUILD" \

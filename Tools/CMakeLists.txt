@@ -51,6 +51,8 @@ sde_wayland_client_protocol(protocols NAME serenity-window XML "${SDE_PROTOCOLS}
 sde_wayland_client_protocol(protocols NAME presentation-time XML "${WP}/stable/presentation-time/presentation-time.xml")
 sde_wayland_client_protocol(protocols NAME fractional-scale-v1 XML "${WP}/staging/fractional-scale/fractional-scale-v1.xml")
 sde_wayland_client_protocol(protocols NAME xdg-decoration XML "${WP}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml")
+sde_wayland_client_protocol(protocols NAME xdg-dialog-v1 XML "${WP}/staging/xdg-dialog/xdg-dialog-v1.xml")
+sde_wayland_client_protocol(protocols NAME xdg-toplevel-icon-v1 XML "${WP}/staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml")
 sde_c_tool(native-app-test SOURCES testing/native-app-test.c ${protocols})
 
 # wayland-fuzz-test (R6/N8): valid-but-extreme xdg-shell requests, for the

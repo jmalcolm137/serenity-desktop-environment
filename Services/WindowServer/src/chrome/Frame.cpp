@@ -83,7 +83,7 @@ FrameHit hit_test_frame(Server& server, double x, double y)
         // here; carrying on to the next window behind meant a press on Firefox's
         // titlebar was taken by a window underneath it, which is why clicking there
         // dragged or maximised the Terminal behind it.
-        if (toplevel.client_side_decorations || toplevel.frameless)
+        if (toplevel.client_side_decorations)
             return hit;
 
         hit.toplevel = &toplevel;
@@ -337,7 +337,7 @@ void toplevel_update_frame(Toplevel& toplevel)
     // A client that draws its own decorations (Firefox/GTK CSD), or one that
     // asked to be frameless (SerenityOS Window::set_frameless), gets no
     // compositor frame: its content fills the whole window.
-    if (toplevel.client_side_decorations || toplevel.frameless) {
+    if (toplevel.client_side_decorations) {
         toplevel.frame_left = 0;
         toplevel.frame_top = 0;
         toplevel.frame_right = 0;
@@ -478,6 +478,7 @@ void apply_toplevel_decoration(Toplevel& toplevel)
 
     toplevel.client_side_decorations = client_side;
     toplevel.decoration_mode_applied = true;
+    dbgln("WindowServer: toplevel wm_id={} decoration mode={}", toplevel.wm_id, client_side ? "client-side" : "server-side");
     if (toplevel.xdg_toplevel->base->surface->mapped)
         toplevel_update_frame(toplevel);
     wlr_xdg_toplevel_decoration_v1_set_mode(toplevel.decoration,

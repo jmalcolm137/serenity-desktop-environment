@@ -48,6 +48,7 @@ struct wlr_ext_foreign_toplevel_handle_v1;
 struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1;
 struct wlr_xdg_activation_v1;
 struct wlr_xdg_toplevel_icon_manager_v1;
+struct wlr_security_context_manager_v1;
 struct wlr_xdg_system_bell_v1;
 struct wlr_cursor_shape_manager_v1;
 struct wlr_idle_inhibit_manager_v1;
@@ -283,9 +284,6 @@ struct Toplevel {
     // client that explicitly requests server-side decorations (the LibGUI/
     // Serenity apps do) gets the compositor frame instead.
     bool client_side_decorations { true };
-    // The client asked for no frame (SerenityOS Window::set_frameless()), so
-    // its content fills the whole window like a client-side-decorated one.
-    bool frameless { false };
     // A frameless window placed itself before it mapped (a speech bubble). The
     // origin is the content origin the client asked for; the map handler
     // applies it instead of the cascade placement.

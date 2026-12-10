@@ -83,8 +83,8 @@ sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: step2 ' "set_frameless(
 sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: client mousedown at 80,10' "a click in the former titlebar band reached the frameless client widget"
 sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: step3 ' "set_frameless(false) at runtime restored the server-side frame"
 sde_test_check "$RUNTIME/frameless.log" 'FRAMELESS-TEST: PASSED' "all LibGUI frameless checks passed"
-sde_test_check "$RUNTIME/comp.log" 'toplevel wm_id=[0-9]+ frameless=true' "the compositor logged frameless=true"
-sde_test_check "$RUNTIME/comp.log" 'toplevel wm_id=[0-9]+ frameless=false' "the compositor logged frameless=false"
+sde_test_check "$RUNTIME/comp.log" 'toplevel wm_id=[0-9]+ decoration mode=client-side' "the compositor logged client-side (frameless) decoration mode"
+sde_test_check "$RUNTIME/comp.log" 'toplevel wm_id=[0-9]+ decoration mode=server-side' "the compositor logged server-side (framed) decoration mode"
 
 if [[ -x "$BUILD/bin/Eyes" ]]; then
     echo "=== 2. Eyes -h (--hide-window) frameless rendering ==="

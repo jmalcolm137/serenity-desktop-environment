@@ -33,12 +33,18 @@ wayland-scanner private-code  "$SW_XML" "$TOOLS_BUILD/serenity-window-protocol.c
 PRES_XML="$(pkg-config --variable=pkgdatadir wayland-protocols)/stable/presentation-time/presentation-time.xml"
 FRAC_XML="$(pkg-config --variable=pkgdatadir wayland-protocols)/staging/fractional-scale/fractional-scale-v1.xml"
 DECO_XML="$(pkg-config --variable=pkgdatadir wayland-protocols)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml"
+DIALOG_XML="$(pkg-config --variable=pkgdatadir wayland-protocols)/staging/xdg-dialog/xdg-dialog-v1.xml"
+ICON_XML="$(pkg-config --variable=pkgdatadir wayland-protocols)/staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml"
 wayland-scanner client-header "$PRES_XML" "$TOOLS_BUILD/presentation-time-client-protocol.h"
 wayland-scanner private-code  "$PRES_XML" "$TOOLS_BUILD/presentation-time-protocol.c"
 wayland-scanner client-header "$FRAC_XML" "$TOOLS_BUILD/fractional-scale-v1-client-protocol.h"
 wayland-scanner private-code  "$FRAC_XML" "$TOOLS_BUILD/fractional-scale-v1-protocol.c"
 wayland-scanner client-header "$DECO_XML" "$TOOLS_BUILD/xdg-decoration-client-protocol.h"
 wayland-scanner private-code  "$DECO_XML" "$TOOLS_BUILD/xdg-decoration-protocol.c"
+wayland-scanner client-header "$DIALOG_XML" "$TOOLS_BUILD/xdg-dialog-v1-client-protocol.h"
+wayland-scanner private-code  "$DIALOG_XML" "$TOOLS_BUILD/xdg-dialog-v1-protocol.c"
+wayland-scanner client-header "$ICON_XML" "$TOOLS_BUILD/xdg-toplevel-icon-v1-client-protocol.h"
+wayland-scanner private-code  "$ICON_XML" "$TOOLS_BUILD/xdg-toplevel-icon-v1-protocol.c"
 wayland-scanner client-header "$VK_XML" "$TOOLS_BUILD/virtual-keyboard-unstable-v1-client-protocol.h"
 wayland-scanner private-code  "$VK_XML" "$TOOLS_BUILD/virtual-keyboard-unstable-v1-protocol.c"
 wayland-scanner client-header "$VP_XML" "$TOOLS_BUILD/wlr-virtual-pointer-unstable-v1-client-protocol.h"
@@ -51,6 +57,8 @@ cc -O2 -I "$TOOLS_BUILD" \
     "$TOOLS_BUILD/presentation-time-protocol.c" \
     "$TOOLS_BUILD/fractional-scale-v1-protocol.c" \
     "$TOOLS_BUILD/xdg-decoration-protocol.c" \
+    "$TOOLS_BUILD/xdg-dialog-v1-protocol.c" \
+    "$TOOLS_BUILD/xdg-toplevel-icon-v1-protocol.c" \
     $(pkg-config --cflags --libs wayland-client) \
     -o "$TOOLS_BUILD/native-app-test"
 cc -O2 -I "$TOOLS_BUILD" \
@@ -124,7 +132,7 @@ check() {
 echo "=== virtual-input test ==="
 check "virtual pointer connected"
 check "toplevel mapped title='SDE Native Test'"
-check "composed window icon 16x16"
+check "xdg-toplevel-icon set for wm_id=1 (16x16)"
 check "window menu opened for wm_id="
 # WS1: Ctrl+Alt+Right switched to the next workspace stack.
 check "switched to workspace 0,1"
