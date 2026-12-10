@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Headless key-repeat regression test.
 #
-# wlroots 0.20 removed the compositor-side key-repeat timer:
-# wlr_keyboard_set_repeat_info() only advertises the rate/delay to clients
-# (wl_keyboard.repeat_info) and never synthesises repeats, so the SDE
-# WindowServer owns repeat itself. This test holds a key through the wlroots
-# virtual-keyboard protocol and asserts the focused Wayland client receives
-# several press events for it, spaced out at the configured rate; and that
-# RepeatRate=0 disables repeat.
+# wl_keyboard leaves repeat to the client: the compositor advertises
+# [Keyboard] RepeatRate/RepeatDelay as wl_keyboard.repeat_info and forwards one
+# press and one release per physical keystroke. Repeating in the compositor as
+# well would double the rate in every toolkit that repeats (GTK, Qt, LibWM),
+# which is why the compositor's repeat timer was removed (dbb7b00). This test
+# holds a key through the wlroots virtual-keyboard protocol and asserts the
+# focused client is told the configured rate and delay, receives the held key as
+# exactly one press and one release, and that RepeatRate=0 is advertised as 0.
+# run-key-repeat-ownership-test.sh covers the client side (LibWM repeats once).
 #
 # Runs entirely headless (no host compositor, no DRM), so it is CI-friendly.
 set -euo pipefail
@@ -113,42 +115,40 @@ EOF
     COMP_PID=""
 
     cat "$client_log" >&2
-    local summary
+    local summary info
     summary="$(grep 'key-repeat-test: summary' "$client_log" || true)"
-    local presses first last
+    info="$(grep 'key-repeat-test: repeat_info' "$client_log" | tail -1 || true)"
+    local presses releases rate delay
     presses="$(sed -n 's/.*presses=\([0-9]*\).*/\1/p' <<<"$summary")"
-    first="$(sed -n 's/.*first=\([0-9]*\)ms.*/\1/p' <<<"$summary")"
-    last="$(sed -n 's/.*last=\([0-9]*\)ms.*/\1/p' <<<"$summary")"
-    echo "${presses:-0} ${first:-0} ${last:-0}"
+    releases="$(sed -n 's/.*releases=\([0-9]*\).*/\1/p' <<<"$summary")"
+    rate="$(sed -n 's/.*rate=\([0-9-]*\).*/\1/p' <<<"$info")"
+    delay="$(sed -n 's/.*delay=\([0-9-]*\).*/\1/p' <<<"$info")"
+    echo "${presses:-0} ${releases:-0} ${rate:-none} ${delay:-none}"
 }
 
 fail=0
+expect() {
+    if [[ "$2" == "$3" ]]; then
+        echo "  ok: $1 ($2)"
+    else
+        echo "  FAIL: $1: got '$2', expected '$3'"
+        fail=1
+    fi
+}
 
-echo "=== (A) a held key repeats at the configured rate ==="
-read -r presses first last <<<"$(run_case fast 20 200 1500)"
-echo "press events: $presses (first ${first}ms, last ${last}ms)"
-if [[ "$presses" -ge 3 ]]; then
-    echo "  ok: the held key repeated ($presses press events)"
-else
-    echo "  FAIL: the held key did not repeat (only $presses press events)"
-    fail=1
-fi
-if [[ $((last - first)) -ge 600 ]]; then
-    echo "  ok: repeats were spread over the hold ($((last - first))ms)"
-else
-    echo "  FAIL: repeats were not spread over the hold (first ${first}ms, last ${last}ms)"
-    fail=1
-fi
+echo "=== (A) the configured rate and delay are advertised; the compositor does not repeat ==="
+read -r presses releases rate delay <<<"$(run_case fast 20 200 1500)"
+expect "repeat_info rate" "$rate" 20
+expect "repeat_info delay" "$delay" 200
+# Held for 1.5s at 20/s after a 200ms delay: a compositor-side repeat would
+# deliver ~26 presses.
+expect "presses for one held keystroke" "$presses" 1
+expect "releases for one held keystroke" "$releases" 1
 
-echo "=== (B) RepeatRate=0 disables repeat ==="
-read -r presses first last <<<"$(run_case off 0 200 1500)"
-echo "press events: $presses"
-if [[ "$presses" -le 1 ]]; then
-    echo "  ok: a held key did not repeat with RepeatRate=0"
-else
-    echo "  FAIL: the key repeated despite RepeatRate=0 ($presses press events)"
-    fail=1
-fi
+echo "=== (B) RepeatRate=0 is advertised as no repeat ==="
+read -r presses releases rate delay <<<"$(run_case off 0 200 1500)"
+expect "repeat_info rate" "$rate" 0
+expect "presses for one held keystroke" "$presses" 1
 
 if [[ "$fail" -ne 0 ]]; then
     echo "==> key repeat test FAILED"
