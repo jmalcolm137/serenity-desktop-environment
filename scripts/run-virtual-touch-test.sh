@@ -57,7 +57,7 @@ env WAYLAND_DISPLAY="$SOCK" "$VI" \
     --touch-motion 220 170 \
     --sleep 250 \
     --touch-up \
-    --linger 400 >/dev/null 2>&1 || true
+    --linger 400 > "$RUNTIME/vi.log" 2>&1 || true
 sleep 0.4
 
 sde_test_kill "$CLIENT_PID"

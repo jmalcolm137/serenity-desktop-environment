@@ -61,12 +61,11 @@ cc -O2 -I "$TOOLS_BUILD" \
     "$TOOLS_BUILD/xdg-toplevel-icon-v1-protocol.c" \
     $(pkg-config --cflags --libs wayland-client) \
     -o "$TOOLS_BUILD/native-app-test"
-cc -O2 -I "$TOOLS_BUILD" \
-    "$SDE_ROOT/Tools/testing/virtual-input-test.c" \
-    "$TOOLS_BUILD/virtual-keyboard-unstable-v1-protocol.c" \
-    "$TOOLS_BUILD/wlr-virtual-pointer-unstable-v1-protocol.c" \
-    $(pkg-config --cflags --libs wayland-client xkbcommon) \
-    -o "$TOOLS_BUILD/virtual-input-test"
+# The shared virtual-input tool (keyboard, pointer, touch, tablet), built by
+# CMake into build/input-test. Compiling a keyboard/pointer-only copy to that
+# same path used to replace it, and tests that inject touch or tablet events
+# (run-virtual-touch-test.sh) then failed depending on test order.
+VI="$("$SDE_ROOT/scripts/build-virtual-input.sh" | tail -1)"
 
 export SDE_STATE_DIR="$RUNTIME"
 chmod 700 "$RUNTIME"
@@ -99,7 +98,7 @@ sleep 1
 #   5. Alt+Tab opens the switcher; releasing Alt activates the selection (WS3)
 #   6. Super+Tab opens it in all-workspaces mode (WS3)
 #   7. Ctrl+Alt+Right switches to the next workspace stack (WS1)
-env WAYLAND_DISPLAY="$SOCK" "$TOOLS_BUILD/virtual-input-test" \
+env WAYLAND_DISPLAY="$SOCK" "$VI" \
     --extent 1280 720 \
     --move 160 110 --button 0x111 press --button 0x111 release --sleep 700 \
     --key 1 press --key 1 release --sleep 700 \

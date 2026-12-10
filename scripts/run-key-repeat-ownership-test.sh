@@ -28,12 +28,11 @@ wayland-scanner client-header "$VK_XML" "$TOOLS_BUILD/virtual-keyboard-unstable-
 wayland-scanner private-code  "$VK_XML" "$TOOLS_BUILD/virtual-keyboard-unstable-v1-protocol.c"
 wayland-scanner client-header "$VP_XML" "$TOOLS_BUILD/wlr-virtual-pointer-unstable-v1-client-protocol.h"
 wayland-scanner private-code  "$VP_XML" "$TOOLS_BUILD/wlr-virtual-pointer-unstable-v1-protocol.c"
-cc -O2 -I "$TOOLS_BUILD" \
-    "$SDE_ROOT/Tools/testing/virtual-input-test.c" \
-    "$TOOLS_BUILD/virtual-keyboard-unstable-v1-protocol.c" \
-    "$TOOLS_BUILD/wlr-virtual-pointer-unstable-v1-protocol.c" \
-    $(pkg-config --cflags --libs wayland-client xkbcommon) \
-    -o "$TOOLS_BUILD/virtual-input-test"
+# The shared virtual-input tool (keyboard, pointer, touch, tablet), built by
+# CMake into build/input-test. Compiling a keyboard/pointer-only copy to that
+# same path used to replace it, and tests that inject touch or tablet events
+# (run-virtual-touch-test.sh) then failed depending on test order.
+VI="$("$SDE_ROOT/scripts/build-virtual-input.sh" | tail -1)"
 
 chmod 700 "$RUNTIME"
 export SDE_STATE_DIR="$RUNTIME"
@@ -51,7 +50,7 @@ sde_test_compositor LIBWM_WM_PORTAL_PATH="$RUNTIME/wm"
 
 # A keyboard must exist before the application starts: the client acquires its
 # wl_keyboard from the seat capability, and a press sent before that is lost.
-env WAYLAND_DISPLAY="$SOCK" "$TOOLS_BUILD/virtual-input-test" --linger 15000 > "$RUNTIME/keyboard.log" 2>&1 &
+env WAYLAND_DISPLAY="$SOCK" "$VI" --linger 15000 > "$RUNTIME/keyboard.log" 2>&1 &
 VK_PID=$!
 sleep 0.5
 
@@ -67,7 +66,7 @@ for _ in $(seq 1 100); do
 done
 
 # Hold KEY_A (30) for 1200 ms: after the 200 ms delay that is ~20 presses.
-env WAYLAND_DISPLAY="$SOCK" "$TOOLS_BUILD/virtual-input-test" \
+env WAYLAND_DISPLAY="$SOCK" "$VI" \
     --key 30 press --sleep 1200 --key 30 release > "$RUNTIME/input.log" 2>&1 || true
 sleep 0.3
 
