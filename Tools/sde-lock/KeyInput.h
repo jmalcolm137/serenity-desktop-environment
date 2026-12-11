@@ -20,7 +20,6 @@ enum class KeyAction {
     None,
     Changed,
     Submit,
-    BlankDisplay, // Escape pressed when password is already empty
 };
 
 // Manages XKB keymap/modifiers, key repeat timing, and the in-memory password

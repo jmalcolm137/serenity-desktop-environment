@@ -6,6 +6,7 @@
 
 #include "Compositor.h"
 #include "Idle.h"
+#include "SessionLock.h"
 #include "Performance.h"
 
 #include "Wlroots.h"
@@ -26,19 +27,28 @@ static void update_idle_inhibit(Server& server, wlr_idle_inhibitor_v1* being_des
 {
     if (!server.idle.notifier || !server.idle.inhibit_manager)
         return;
+    // While the session is locked the lock screen is the only visible surface;
+    // idle actions must not blank it (or start another lock) underneath the user.
+    bool inhibited = session_locked(server);
     // wlroots removes an inhibitor from the manager's list *after* emitting its
     // destroy signal, so when we are called from that signal the dying inhibitor
     // is still linked; exclude it or we would never clear the inhibited state.
-    bool inhibited = false;
-    wlr_idle_inhibitor_v1* inhibitor = nullptr;
-    wl_list_for_each(inhibitor, &server.idle.inhibit_manager->inhibitors, link)
-    {
-        if (inhibitor == being_destroyed)
-            continue;
-        inhibited = true;
-        break;
+    if (!inhibited) {
+        wlr_idle_inhibitor_v1* inhibitor = nullptr;
+        wl_list_for_each(inhibitor, &server.idle.inhibit_manager->inhibitors, link)
+        {
+            if (inhibitor == being_destroyed)
+                continue;
+            inhibited = true;
+            break;
+        }
     }
     wlr_idle_notifier_v1_set_inhibited(server.idle.notifier, inhibited);
+}
+
+void refresh_idle_inhibit(Server& server)
+{
+    update_idle_inhibit(server);
 }
 
 static void idle_inhibitor_destroy(wl_listener* listener, void*)

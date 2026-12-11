@@ -84,17 +84,20 @@ void notify_polkit_agent_locked()
         ::kill(*pid, SIGUSR1);
 }
 
-void blank_displays()
+void set_display_power(bool on)
 {
     ByteString dpms = "sde-dpms"sv;
     bool search_path = true;
     if (auto const* env = getenv("SDE_DPMS_BIN"); env && *env) {
         dpms = ByteString(env);
         search_path = false;
+    } else if (auto const* env = getenv("SDE_SESSION_DPMS_BIN"); env && *env) {
+        dpms = ByteString(env);
+        search_path = false;
     }
 
     Vector<ByteString> args;
-    args.append("off"sv);
+    args.append(on ? "on"sv : "off"sv);
     Core::ProcessSpawnOptions options {
         .name = dpms,
         .executable = dpms,
@@ -178,6 +181,9 @@ private:
             if (m_options.grace_seconds > 0)
                 m_grace_until = monotonic_ms() + static_cast<long>(m_options.grace_seconds) * 1000L;
             notify_polkit_agent_locked();
+            // If the idle policy blanked the output before asking us to lock,
+            // turn it back on: the lock screen must stay visible while locked.
+            set_display_power(true);
             dbgln("sde-lock: locked");
         };
 
@@ -249,9 +255,6 @@ private:
             return;
         case KeyAction::Submit:
             submit();
-            return;
-        case KeyAction::BlankDisplay:
-            blank_displays();
             return;
         case KeyAction::Changed:
             // Clear stale failure state as soon as the user starts typing again.

@@ -9,6 +9,7 @@
 #include "Keyboard.h"
 #include "Output.h"
 #include "SessionLock.h"
+#include "Idle.h"
 
 #include <stdlib.h>
 #include <unistd.h>
@@ -96,6 +97,8 @@ static void lock_surface_commit(wl_listener* listener, void*)
     if (server.lock.lock && !server.lock.locked && covered >= static_cast<int>(server.outputs.size())) {
         wlr_session_lock_v1_send_locked(server.lock.lock);
         server.lock.locked = true;
+        // No idle action (DPMS off, a second lock, ...) while locked.
+        refresh_idle_inhibit(server);
         // R5 IME: no text input on the lock screen.
         InputMethod::set_focus(server, nullptr);
         // Give the keyboard to a lock surface (the primary output's, else any).
@@ -163,6 +166,7 @@ static void session_lock_unlock(wl_listener* listener, void*)
     // wlroots destroys the lock surfaces (and our per-surface handlers clean them
     // up) as the client destroys the lock right after this signal.
     server->lock.locked = false;
+    refresh_idle_inhibit(*server);
 }
 
 static void session_lock_destroy(wl_listener* listener, void*)
@@ -176,6 +180,7 @@ static void session_lock_destroy(wl_listener* listener, void*)
     wl_list_remove(&server->lock.destroy.link);
     server->lock.lock = nullptr;
     server->lock.locked = false;
+    refresh_idle_inhibit(*server);
 }
 
 static void session_lock_new_lock(wl_listener* listener, void* data)

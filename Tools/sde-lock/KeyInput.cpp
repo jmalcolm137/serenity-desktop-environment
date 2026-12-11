@@ -216,8 +216,10 @@ KeyAction KeyInput::apply_symbol(xkb_keysym_t sym, bool ctrl, bool alt, StringVi
     }
 
     if (sym == XKB_KEY_Escape) {
+        // Escape must never blank the display: a locked screen with its output
+        // powered off has no visible way back in.
         if (m_password.is_empty())
-            return KeyAction::BlankDisplay;
+            return KeyAction::None;
         clear_password();
         return KeyAction::Changed;
     }

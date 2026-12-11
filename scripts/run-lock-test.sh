@@ -22,6 +22,8 @@ echo "== building prerequisites =="
 "$SDE_ROOT/scripts/build-window-server.sh" >/dev/null
 # The native locker; the phase below skips if it cannot be built.
 "$SDE_ROOT/scripts/build-target.sh" sde-lock >/dev/null 2>&1 || true
+# The idle daemon, used to prove idle actions are inhibited while locked.
+"$SDE_ROOT/scripts/build-target.sh" sde-idle >/dev/null 2>&1 || true
 
 mkdir -p "$TOOLS_BUILD"
 WP="$(pkg-config --variable=pkgdatadir wayland-protocols)"
@@ -204,6 +206,27 @@ if [[ -x "$SDE_ROOT/build/tools/sde-lock" ]]; then
     else
         echo "  MISSING: the native locker aborted on a pointer event"
         fail=1
+    fi
+
+    # The lock screen must not blank itself through idle policy. An idle action
+    # while locked would turn the output off (and could start another locker),
+    # leaving no visible way back in.
+    if [[ -x "$SDE_ROOT/build/tools/sde-idle" ]]; then
+        rm -f "$RUNTIME/idle-while-locked"
+        env -u WAYLAND_DISPLAY WAYLAND_DISPLAY=lock-d "$SDE_ROOT/build/tools/sde-idle" \
+            timeout 1 "touch $RUNTIME/idle-while-locked" > "$RUNTIME/idle-locked.log" 2>&1 &
+        IDLE_LOCKED_PID=$!
+        sleep 2
+        if [[ ! -e "$RUNTIME/idle-while-locked" ]]; then
+            echo "  ok: idle actions are inhibited while the session is locked"
+        else
+            echo "  MISSING: an idle action ran while the session was locked"
+            fail=1
+        fi
+        kill "$IDLE_LOCKED_PID" 2>/dev/null || true
+        wait "$IDLE_LOCKED_PID" 2>/dev/null || true
+    else
+        echo "  note: sde-idle not built; skipping the locked-idle assertion"
     fi
 
     # PAM: type a wrong password and Enter. The client must report the failure and

@@ -5,7 +5,7 @@
  */
 
 // Pure-logic unit tests for sde-lock:
-//   1. KeyInput password editing, UTF-8 encoding/wiping, Escape->BlankDisplay,
+//   1. KeyInput password editing, UTF-8 encoding/wiping, Escape never blanking,
 //      Ctrl+U/Delete/Backspace, and safe keymap error handling.
 //   2. LockRenderer HiDPI layout scaling (1x vs 2x), GECOS display name
 //      parsing, long-password dot overflow clipping, secondary monitor clock
@@ -38,8 +38,9 @@ void test_key_input()
     SDELock::KeyInput input;
     check("initial-empty", input.password_empty() && input.password_length() == 0);
 
-    // Escape on an empty password triggers display blanking.
-    check("escape-empty-blanks", input.apply_symbol(XKB_KEY_Escape, false, false, ""sv) == SDELock::KeyAction::BlankDisplay);
+    // Escape on an empty password does nothing: blanking a locked display would
+    // leave no visible way back in.
+    check("escape-empty-does-not-blank", input.apply_symbol(XKB_KEY_Escape, false, false, ""sv) == SDELock::KeyAction::None);
 
     // Typing ASCII + multi-byte UTF-8.
     check("type-a", input.apply_symbol(XKB_KEY_a, false, false, "a"sv) == SDELock::KeyAction::Changed);
@@ -64,7 +65,7 @@ void test_key_input()
     check("utf8-value", StringView { utf8.data(), utf8.size() } == "aé"sv);
     check("cleared-after-take", input.password_empty() && input.password_length() == 0);
 
-    // Escape on non-empty clears instead of blanking.
+    // Escape on non-empty clears the password.
     (void)input.apply_symbol(XKB_KEY_x, false, false, "x"sv);
     check("escape-nonempty-clears", input.apply_symbol(XKB_KEY_Escape, false, false, ""sv) == SDELock::KeyAction::Changed);
     check("empty-after-escape", input.password_empty());
