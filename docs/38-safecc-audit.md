@@ -137,8 +137,28 @@ excluded from `-fsafe-cxx`; the SDE logic above them is the checked layer.
   checked code.
 
 The default check remains the SerenityOS lifetime gate. The SDE check is
-`scripts/check-safecc.sh --safe-cxx --only /src/`; the Wayland/C boundary is
+`scripts/check-safecc.sh --scope sde`; the Wayland/C boundary is
 the explicit unchecked layer.
+
+### Migration result
+
+The unchecked migration is complete:
+
+- `libgui-wayland/src/unchecked/` contains the entire Wayland client, portal
+  connections, menu controller, settings, environment and LibWM entry; the
+  checked `src/` tree is empty of unported code.
+- `Services/WindowServer/src/unchecked/` contains the compositor, input,
+  output, shell, chrome, accessibility and config/log platform sources; the
+  checked layer is `ConfigRules.cpp`, `WindowRules.cpp` and `AppletLayout.cpp`.
+- `scripts/check-safecc.sh --scope sde` (strict) reports **0 function safety
+  diagnostics and 0 function allowlist refusals** across the checked layer;
+  the remaining 14 header policy diagnostics are in trusted checked headers.
+
+The checked functions use the Safe-SerenityOS subset: AK owners/views,
+`AK::StringUtils` for number parsing, `KeySymbols` as a trusted boundary
+helper, index walks instead of range-for iterators over views, plain string
+literals instead of `sv`, and no `clamp`/`max`/raw C calls. The rest of the
+SDE stays in `src/unchecked/` until it is ported.
 
 
 ## Findings

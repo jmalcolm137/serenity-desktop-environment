@@ -15,15 +15,17 @@
 # compile databases stay valid. See AGENTS.md.
 #
 #   scripts/check-safecc.sh
+#   scripts/check-safecc.sh --scope sde
+#   scripts/check-safecc.sh --scope sde --verbose
 #   scripts/check-safecc.sh --safe-cxx --only FileSystemModel.cpp
 #   JOBS=4 scripts/check-safecc.sh --verbose
 #   HALCYON_BUILD_ROOT=/path/to/bldroot scripts/check-safecc.sh
 #
-# The default mode is the lifetime-safety gate (-Wlifetime-safety). --safe-cxx
-# runs the documented `safec++ -fsyntax-only` (-fsafe-cxx) instead and
-# classifies allowlist refusals separately from genuine safety diagnostics.
-# The container must have the SDE build dependencies and bash (run the check
-# after a build, or prepare them with `cbuild deps halcyon-extra/serenity-lagom`).
+# The default scope is the SerenityOS lifetime gate (-Wlifetime-safety).
+# --scope sde selects the checked SDE layer and runs the documented
+# `safec++ -fsyntax-only` (-fsafe-cxx) strictly: an allowlist refusal in a
+# checked function fails. --safe-cxx with --only runs the full checker on a
+# single translation unit and classifies the output.
 set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

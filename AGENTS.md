@@ -51,14 +51,15 @@ Use the checks by layer:
   not ported to Safe C++; do not rewrite it wholesale.
 - **SDE code** (`libgui-wayland/src`, `Services/WindowServer`, SDE services):
   the documented `safec++ -fsyntax-only` (`-fsafe-cxx`) check:
-  `scripts/check-safecc.sh --safe-cxx --only /src/`. Write it in the
-  Safe-SerenityOS subset: AK owners (`Vector`, `ByteString`, `Optional`,
-  `NonnullOwnPtr`, `ErrorOr`) and views (`Span`, `StringView`) instead of
-  `new`/raw owning pointers/pointer+length, `static_cast` instead of C casts,
-  no `const_cast`, C arrays, unions or mutable globals, and indices/values
-  instead of references held across calls. The AK/Gfx APINotes
-  (`libgui-wayland` patch 0102) tell the checker which AK types are owners
-  and which are views.
+  `scripts/check-safecc.sh --scope sde`. It is strict: allowlist refusals in
+  the checked functions fail. Write it in the Safe-SerenityOS subset: AK
+  owners (`Vector`, `ByteString`, `Optional`, `NonnullOwnPtr`, `ErrorOr`) and
+  views (`Span`, `StringView`) instead of `new`/raw owning pointers/
+  pointer+length, `static_cast` instead of C casts, no `const_cast`, C arrays,
+  unions or mutable globals, and indices/values instead of references held
+  across calls. The AK/Gfx APINotes (`libgui-wayland` patch 0102) tell the
+  checker which AK types are owners and which are views; patch 0103 marks the
+  `sv` literal and `insertion_sort` comparator trusted.
 - **The Wayland/C boundary** (raw `wl_*` pointers, `wl_listener` callbacks,
   C ABI structs) cannot be Safe C++ by construction. Keep it in
   `libgui-wayland/src/unchecked/` and
