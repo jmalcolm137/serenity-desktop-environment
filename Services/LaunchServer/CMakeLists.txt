@@ -27,8 +27,8 @@ find_library(LAGOM_launch NAMES lagom-launch PATHS "${SERENITY_BUILD_DIR}/lib" N
 
 add_executable(LaunchServer
     src/main.cpp
-    "${LIBGUI_WAYLAND_SRC}/src/LaunchServerConnection.cpp"
-    "${LIBGUI_WAYLAND_SRC}/src/Environment.cpp")
+    "${LIBGUI_WAYLAND_SRC}/src/unchecked/LaunchServerConnection.cpp"
+    "${LIBGUI_WAYLAND_SRC}/src/unchecked/Environment.cpp")
 
 target_include_directories(LaunchServer PRIVATE
     "${SERENITY_SRC}"
