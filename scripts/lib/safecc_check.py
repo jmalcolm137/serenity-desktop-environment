@@ -323,6 +323,9 @@ def main():
             report.append(
                 f"safecc: trusted checked headers: {len(header_safety)} safety, {len(header_policy)} policy diagnostics"
             )
+            if options.verbose:
+                for path, line, kind, message, unit in header_safety + header_policy:
+                    report.append(f"trusted header: {path}:{line}: {kind}: {message}")
         for path, returncode, output in failures:
             report.append(f"{path}: checker failed with exit {returncode}\n{output}")
 

@@ -75,8 +75,8 @@ struct Effects {
     bool window_geometry { true };
     // From WindowServer/SystemEffects.h (ShowGeometryTools/TileWindowTools names),
     // so the Effects settings tab and the compositor agree (R4.7).
-    ByteString show_geometry { "OnMoveAndResize"sv };
-    ByteString tile_window { "ShowTileOverlay"sv };
+    ByteString show_geometry { "OnMoveAndResize" };
+    ByteString tile_window { "ShowTileOverlay" };
     // Animate minimize/restore (the SerenityOS outline from the window to its
     // Taskbar button). Off = no animation, matching the Effects tab.
     bool animate_windows { true };
@@ -140,7 +140,7 @@ struct Accessibility {
 // ScreenLayout::load_config/save_config and DisplaySettings' Monitor tab read
 // and write the same file the compositor watches (R4.5).
 struct OutputSettings {
-    ByteString mode { "Device"sv }; // "Device" or "Virtual"
+    ByteString mode { "Device" }; // "Device" or "Virtual"
     ByteString device;              // output name (Mode == Device)
     int left { 0 };
     int top { 0 };
@@ -247,7 +247,7 @@ struct MouseInput {
     int double_click_speed { 250 };
     bool buttons_switched { false };
     bool natural_scroll { false };
-    ByteString accel_profile { "adaptive"sv }; // "adaptive" or "flat"
+    ByteString accel_profile { "adaptive" }; // "adaptive" or "flat"
     bool tap_to_click { false };
     bool left_handed { false };
     bool disable_while_typing { true };
@@ -255,9 +255,9 @@ struct MouseInput {
 
 // Keyboard settings (xkb): layouts/variant/model/options plus repeat.
 struct KeyboardInput {
-    ByteString layouts { "us"sv };
+    ByteString layouts { "us" };
     ByteString variant;
-    ByteString model { "pc105"sv };
+    ByteString model { "pc105" };
     ByteString options;
     int repeat_delay { 600 };
     int repeat_rate { 25 };
@@ -296,7 +296,7 @@ void set_fonts(Fonts fonts);
 // The chosen system theme ([Theme] in WindowServer.ini), persisted so it survives
 // a restart. Clients hear of it through the host settings.
 struct Theme {
-    ByteString name { "Default"sv };
+    ByteString name { "Default" };
     ByteString path;
 };
 Theme const& theme();

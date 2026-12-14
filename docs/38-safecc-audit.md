@@ -151,8 +151,8 @@ The unchecked migration is complete:
   output, shell, chrome, accessibility and config/log platform sources; the
   checked layer is `ConfigRules.cpp`, `WindowRules.cpp` and `AppletLayout.cpp`.
 - `scripts/check-safecc.sh --scope sde` (strict) reports **0 function safety
-  diagnostics and 0 function allowlist refusals** across the checked layer;
-  the remaining 14 header policy diagnostics are in trusted checked headers.
+  diagnostics, 0 function allowlist refusals, 0 header safety diagnostics, and
+  0 header allowlist refusals** across the checked layer.
 
 The checked functions use the Safe-SerenityOS subset: AK owners/views,
 `AK::StringUtils` for number parsing, `KeySymbols` as a trusted boundary
