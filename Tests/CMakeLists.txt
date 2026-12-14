@@ -221,7 +221,9 @@ target_include_directories(libwm-window-rules-test PRIVATE
 # booleans and the input ranges. The loader calls exactly these, so the schema in
 # docs/14-r4.4-config.md is checked without starting a session.
 add_sde_unit_test(libwm-config-rules-test SOURCE ConfigRulesTest.cpp
-    EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/Services/WindowServer/src/ConfigRules.cpp"
+    EXTRA_SOURCES
+        "${CMAKE_SOURCE_DIR}/Services/WindowServer/src/ConfigRules.cpp"
+        "${CMAKE_SOURCE_DIR}/Services/WindowServer/src/unchecked/KeySymbols.cpp"
     LIBS xkbcommon)
 target_include_directories(libwm-config-rules-test PRIVATE "${CMAKE_SOURCE_DIR}/Services/WindowServer/src")
 
