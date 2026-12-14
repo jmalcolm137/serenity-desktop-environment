@@ -66,3 +66,14 @@ suggestion to the SerenityOS equivalent and keep the safety property that the
 suggestion was about (owned instead of borrowed, bounded instead of raw,
 checked instead of unchecked). Do not introduce `std::` types into SDE or
 LibGUI code that deliberately uses AK.
+
+## R4: Halcyon musl tracks the latest stable mimalloc
+
+The Halcyon build of musl — `cports` `main/musl` on the `halcyon` branch, the
+libc the SDE packages build and run against — must always use the latest
+**stable** mimalloc release. Check `microsoft/mimalloc` before any musl change
+or cports refresh, update `_mimalloc_ver`/`sha256`/`pkgrel`, and rebase the
+3.x libc integration. Never accept an upstream refresh that downgrades it:
+the 2026-12 refresh moved it from 3.6.1 to 2.5.5, and it is now 3.7.2. The
+full procedure, including the patch set and the verification build, is in
+`cports/AGENTS.md`.
