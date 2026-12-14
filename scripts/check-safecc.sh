@@ -15,8 +15,15 @@
 # compile databases stay valid. See AGENTS.md.
 #
 #   scripts/check-safecc.sh
+#   scripts/check-safecc.sh --safe-cxx --only FileSystemModel.cpp
 #   JOBS=4 scripts/check-safecc.sh --verbose
 #   HALCYON_BUILD_ROOT=/path/to/bldroot scripts/check-safecc.sh
+#
+# The default mode is the lifetime-safety gate (-Wlifetime-safety). --safe-cxx
+# runs the documented `safec++ -fsyntax-only` (-fsafe-cxx) instead and
+# classifies allowlist refusals separately from genuine safety diagnostics.
+# The container must have the SDE build dependencies and bash (run the check
+# after a build, or prepare them with `cbuild deps halcyon-extra/serenity-lagom`).
 set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

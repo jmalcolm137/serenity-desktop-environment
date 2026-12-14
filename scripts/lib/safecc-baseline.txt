@@ -1,0 +1,12 @@
+# Verified safe-cxx false positives.
+#
+# Format: <path substring>|<message substring>
+#
+# FileSystemModel::node_for_path() calls Node::reify_if_needed() on a child
+# obtained from the parent's children vector. The borrow checker reports that
+# the call may change the memory the borrow points into, but
+# reify_if_needed() only fills in the child's own m_children (fetch_data +
+# traverse_if_needed); it never touches the parent's children vector, so the
+# element and the vector stay valid. The range-for iterator that was genuinely
+# flagged here was replaced with an index walk (libgui patch 0101).
+FileSystemModel.cpp|a call that may change memory a borrow still in use points into

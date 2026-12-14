@@ -2,8 +2,17 @@
 """Run the safe-c lifetime-safety check over the Wayland server and LibGUI.
 
 This is the engine behind scripts/check-safecc.sh. It reads the Lagom and SDE
-compile databases, rewrites each command for the safe-c toolchain's clang++,
-and runs `-fsyntax-only -Wlifetime-safety` on the translation units we maintain.
+compile databases, rewrites each command for the safe-c toolchain, and checks
+the translation units we maintain in one of two modes:
+
+* default: `clang++ -fsyntax-only -Wlifetime-safety` — the lifetime analysis
+  from the safe-c toolchain, without the Safe C++ allowlist. This is the gate
+  for the unported framework: it can run on the current C++ and reports real
+  use-after-free / dangling / borrow diagnostics.
+* `--safe-cxx`: the documented `safec++ -fsyntax-only` (`-fsafe-cxx`) run.
+  The allowlist refuses the framework's unported constructs in bulk, so the
+  output is classified into allowlist refusals versus genuine safety
+  diagnostics and only the latter fail the check.
 
 Upstream Serenity headers (the `serenity` tree and the generated Lagom build
 tree) are included with -isystem, i.e. treated as a trusted library. The
@@ -20,9 +29,20 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 DIAGNOSTIC = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?P<kind>warning|error): (?P<message>.*)$")
+
+# Genuine lifetime-safety diagnostics. Allowlist refusals ("is not allowed in
+# Safe C++", "temporary of a class that holds a borrow", ...) are policy, not
+# defects, and are counted separately in --safe-cxx mode.
+SAFETY_MESSAGE = re.compile(
+    r"does not live long enough|use.?after|dangling|is later invalidated|"
+    r"borrow still in use|used after it was moved|stack memory associated|"
+    r"returning reference to local temporary object|outlives",
+    re.IGNORECASE,
+)
 
 EXECINFO_STUB = """\
 #pragma once
@@ -46,10 +66,21 @@ def parser():
     p.add_argument("--libgui-root", required=True)
     p.add_argument("--libgui-db", required=True)
     p.add_argument("--sde-db", required=True)
-    p.add_argument("--compiler", default="/usr/lib/safe-c/bin/clang++")
+    p.add_argument("--compiler", default=None)
     p.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     p.add_argument("--report", default="")
     p.add_argument("--verbose", action="store_true")
+    p.add_argument(
+        "--safe-cxx",
+        action="store_true",
+        help="run the documented safec++ -fsyntax-only (-fsafe-cxx) and classify allowlist refusals",
+    )
+    p.add_argument("--only", default="", help="only translation units whose path contains this substring")
+    p.add_argument(
+        "--baseline",
+        default="",
+        help="safe-cxx: file with verified false positives, lines of path-substring|message-substring",
+    )
     return p
 
 
@@ -69,7 +100,7 @@ def trusted_include(path, libgui_root):
     return path.startswith(libgui_root + "/serenity") or path.startswith(libgui_root + "/build/lagom")
 
 
-def rewrite_command(entry, compiler, libgui_root, compat_dir):
+def rewrite_command(entry, compiler, libgui_root, compat_dir, safe_cxx=False):
     args = shlex.split(entry["command"])
     if not args:
         return None
@@ -116,8 +147,6 @@ def rewrite_command(entry, compiler, libgui_root, compat_dir):
 
     rewritten += [
         "-fsyntax-only",
-        "-Wlifetime-safety",
-        "-Wlifetime-safety-experimental-invalidation",
         "-isystem",
         compat_dir,
         "-Wno-user-defined-literals",
@@ -125,6 +154,12 @@ def rewrite_command(entry, compiler, libgui_root, compat_dir):
         "-Wno-unused-command-line-argument",
         "-Wno-unknown-warning-option",
     ]
+    if safe_cxx:
+        # The safec++ wrapper adds -fsafe-cxx; keep every diagnostic so the
+        # borrow checker's findings are not cut off by the default 20-error cap.
+        rewritten += ["-ferror-limit=0"]
+    else:
+        rewritten += ["-Wlifetime-safety", "-Wlifetime-safety-experimental-invalidation"]
     return rewritten
 
 
@@ -138,8 +173,23 @@ def collect(db_path, selector, root):
     return jobs
 
 
-def run(job, compiler, libgui_root, compat_dir):
-    args = rewrite_command(job, compiler, libgui_root, compat_dir)
+def load_baseline(path):
+    """Read `path-substring|message-substring` entries for verified false positives."""
+    entries = []
+    if path and os.path.exists(path):
+        with open(path) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                path_part, _, message_part = line.partition("|")
+                if path_part and message_part:
+                    entries.append((path_part, message_part))
+    return entries
+
+
+def run(job, compiler, libgui_root, compat_dir, safe_cxx=False):
+    args = rewrite_command(job, compiler, libgui_root, compat_dir, safe_cxx)
     if args is None:
         return job, 2, "no command line\n"
     try:
@@ -156,8 +206,14 @@ def main():
     if not os.path.exists(options.sde_db):
         sys.exit(f"check-safecc: no compile database at {options.sde_db}; build the SDE first")
 
+    compiler = options.compiler or ("/usr/bin/safec++" if options.safe_cxx else "/usr/lib/safe-c/bin/clang++")
+    baseline_path = options.baseline or os.path.join(options.sde_root, "scripts/lib/safecc-baseline.txt")
+    baseline = load_baseline(baseline_path)
+
     jobs = collect(options.libgui_db, is_target_libgui, options.libgui_root)
     jobs += collect(options.sde_db, is_target_sde, options.sde_root)
+    if options.only:
+        jobs = [job for job in jobs if options.only in job["file"]]
     if not jobs:
         sys.exit("check-safecc: the compile databases contain no target translation units")
 
@@ -167,7 +223,7 @@ def main():
 
     results = []
     with ThreadPoolExecutor(max_workers=max(1, options.jobs)) as pool:
-        for result in pool.map(lambda job: run(job, options.compiler, options.libgui_root, compat_dir), jobs):
+        for result in pool.map(lambda job: run(job, compiler, options.libgui_root, compat_dir, options.safe_cxx), jobs):
             results.append(result)
 
     findings = []
@@ -185,6 +241,52 @@ def main():
 
     findings.sort()
     report = []
+
+    if options.safe_cxx:
+        target_safety = []
+        baselined = []
+        target_policy = []
+        headers = []
+        for path, line, kind, message, unit in findings:
+            target = is_target_libgui(path, options.libgui_root) or is_target_sde(path, options.sde_root)
+            if not target:
+                headers.append((path, line, kind, message))
+            elif SAFETY_MESSAGE.search(message):
+                if any(path_part in path and message_part in message for path_part, message_part in baseline):
+                    baselined.append((path, line, kind, message))
+                else:
+                    target_safety.append((path, line, kind, message))
+            else:
+                target_policy.append((path, line, kind, message))
+
+        report.append(f"safecc: {len(jobs)} translation units checked with safec++ -fsyntax-only (-fsafe-cxx)")
+        report.append(
+            f"safecc: {len(target_safety)} target safety diagnostics, "
+            f"{len(target_policy)} target allowlist refusals, {len(headers)} trusted-header diagnostics, "
+            f"{len(baselined)} baselined false positives"
+        )
+        if target_policy:
+            report.append("safecc: top target allowlist refusals (policy, not defects):")
+            for message, count in Counter(item[3] for item in target_policy).most_common(10):
+                report.append(f"safecc:   {count}x {message}")
+        for path, line, kind, message in target_safety:
+            report.append(f"{path}:{line}: {kind}: {message}")
+        for path, line, kind, message in baselined:
+            report.append(f"baselined: {path}:{line}: {kind}: {message}")
+        for path, line, kind, message in headers:
+            report.append(f"trusted header: {path}:{line}: {kind}: {message}")
+        for path, returncode, output in failures:
+            report.append(f"{path}: checker failed with exit {returncode}\n{output}")
+
+        text = "\n".join(report) + "\n"
+        if options.verbose or target_safety or target_policy or failures:
+            sys.stdout.write(text)
+        if options.report:
+            with open(options.report, "w") as handle:
+                handle.write(text)
+            print(f"safecc: report written to {options.report}")
+        return 1 if target_safety or failures else 0
+
     report.append(f"safecc: {len(jobs)} translation units checked")
     report.append(f"safecc: {sum(1 for _, _, kind, _, _ in findings if kind == 'error')} errors, "
                   f"{sum(1 for _, _, kind, _, _ in findings if kind == 'warning')} warnings")
