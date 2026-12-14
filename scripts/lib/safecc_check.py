@@ -157,7 +157,7 @@ def rewrite_command(entry, compiler, libgui_root, compat_dir, safe_cxx=False):
     if safe_cxx:
         # The safec++ wrapper adds -fsafe-cxx; keep every diagnostic so the
         # borrow checker's findings are not cut off by the default 20-error cap.
-        rewritten += ["-ferror-limit=0"]
+        rewritten += ["-ferror-limit=0", "-fapinotes"]
     else:
         rewritten += ["-Wlifetime-safety", "-Wlifetime-safety-experimental-invalidation"]
     return rewritten

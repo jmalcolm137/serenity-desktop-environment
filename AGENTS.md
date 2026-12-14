@@ -44,6 +44,26 @@ toolchain over the `src/` and `LibGUI` compile databases and reports
 use-after-free, dangling-reference, stack-return and borrow-invalidation
 diagnostics. Treat its output as a gate: fix genuine findings before pushing.
 
+Use the checks by layer:
+
+- **SerenityOS code** (`serenity/Userland/Libraries/LibGUI`, AK, LibGfx, …):
+  the lifetime gate (`scripts/check-safecc.sh`). It is upstream code that is
+  not ported to Safe C++; do not rewrite it wholesale.
+- **SDE code** (`libgui-wayland/src`, `Services/WindowServer`, SDE services):
+  the documented `safec++ -fsyntax-only` (`-fsafe-cxx`) check:
+  `scripts/check-safecc.sh --safe-cxx --only /src/`. Write it in the
+  Safe-SerenityOS subset: AK owners (`Vector`, `ByteString`, `Optional`,
+  `NonnullOwnPtr`, `ErrorOr`) and views (`Span`, `StringView`) instead of
+  `new`/raw owning pointers/pointer+length, `static_cast` instead of C casts,
+  no `const_cast`, C arrays, unions or mutable globals, and indices/values
+  instead of references held across calls. The AK/Gfx APINotes
+  (`libgui-wayland` patch 0102) tell the checker which AK types are owners
+  and which are views.
+- **The Wayland/C boundary** (raw `wl_*` pointers, `wl_listener` callbacks,
+  C ABI structs) cannot be Safe C++ by construction. Keep it in a small
+  unchecked layer compiled without `-fsafe-cxx`, and expose a checked
+  interface to the SDE logic above it.
+
 safecc is **not** a build or runtime dependency. The APK templates
 (`serenity-lagom`, `serenity-desktop`, `serenity-apps`) build with the
 distribution's normal clang/LLVM. Do not add `safec` to a template's

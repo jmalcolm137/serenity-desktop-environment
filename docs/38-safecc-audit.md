@@ -78,6 +78,59 @@ counted as policy, verified analyzer false positives are read from
 `scripts/lib/safecc-baseline.txt`, and only genuine lifetime-safety
 diagnostics in target code fail the check.
 
+## Scope: SerenityOS code vs SDE code
+
+The two layers need different checks:
+
+- **SerenityOS code** (`serenity/Userland/Libraries/LibGUI`, AK, LibGfx, …) is
+  upstream and not ported to Safe C++. The lifetime gate is the right check;
+  the SDE does not rewrite upstream code wholesale.
+- **SDE code** (`libgui-wayland/src`, `Services/WindowServer`, SDE services) is
+  ours. It should use the documented `--safe-cxx` check and be written in a
+  Safe-SerenityOS subset.
+
+### Can SerenityOS conventions be Safe C++?
+
+Partly. `libgui-wayland` patch `0102` adds APINotes that mark the AK/Gfx types
+the checker needs to understand:
+
+- views: `StringView`, `Span`, `Bytes`, `ReadonlyBytes`;
+- owners: `ByteString`, `String`, `Vector`, `HashMap`, `Optional`, `OwnPtr`,
+  `NonnullOwnPtr`, `RefPtr`, `NonnullRefPtr`, `ErrorOr`, `Function`,
+  `Variant`;
+- value owners: `Gfx::Point`, `Rect`, `Size`, `FloatPoint`, `FloatRect`,
+  `FloatSize`.
+
+Measured on `libgui-wayland/src/WindowServerConnection.cpp`, the documented
+`-fsafe-cxx` check went from **1,263** target allowlist refusals to **814**
+just by annotating AK/Gfx. The remaining refusals are concentrated at the
+C/Wayland boundary: 131 fields holding raw `wl_*`/`Server*`/`this` pointers,
+86 C callbacks/lambdas that borrow `this` and outlive the call, 41 raw
+pointers from owner methods, plus temporaries/variables holding borrows.
+
+Those are not expressible in Safe C++ without an unchecked boundary: the
+Wayland protocol structs, `wl_listener` callbacks and the C ABI are raw by
+construction. The docs' `__unsafe` pattern applies: keep the C/Wayland glue
+in a small file/struct compiled **without** `-fsafe-cxx`, expose a checked
+interface, and write the SDE logic above it in the Safe-SerenityOS subset.
+
+### Safe-SerenityOS subset
+
+- AK owners instead of `new`/raw owning pointers: `NonnullOwnPtr`, `OwnPtr`,
+  `Vector`, `ByteString`, `String`, `Optional`, `ErrorOr`.
+- AK views instead of pointer+length: `Span`, `StringView`, `Bytes`.
+- `static_cast`/`bit_cast` instead of C casts/`reinterpret_cast`; no
+  `const_cast`.
+- No C arrays, unions, `StmtExpr`, hand-written copy/move/destructors.
+- No mutable globals; pass state explicitly.
+- Indices or values instead of references/iterators held across calls.
+- `.data()` only at the C boundary; use spans, range-for or indexing in
+  checked code.
+
+The default check remains the SerenityOS lifetime gate. The SDE check is
+`scripts/check-safecc.sh --safe-cxx --only /src/`; the Wayland/C boundary is
+the explicit unchecked layer.
+
 
 ## Findings
 
