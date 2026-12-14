@@ -23,9 +23,10 @@
 #
 # The default scope is the SerenityOS lifetime gate (-Wlifetime-safety).
 # --scope sde selects the checked SDE layer and runs the documented
-# `safec++ -fsyntax-only` (-fsafe-cxx) strictly: an allowlist refusal in a
-# checked function fails. --safe-cxx with --only runs the full checker on a
-# single translation unit and classifies the output.
+# `safec++ -fsyntax-only` (-fsafe-cxx) strictly: both checked headers and
+# checked functions must pass with 0 safety diagnostics and 0 allowlist
+# refusals. --safe-cxx with --only runs the full checker on a single
+# translation unit and classifies the output.
 set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

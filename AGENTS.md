@@ -51,8 +51,11 @@ Use the checks by layer:
   not ported to Safe C++; do not rewrite it wholesale.
 - **SDE code** (`libgui-wayland/src`, `Services/WindowServer`, SDE services):
   the documented `safec++ -fsyntax-only` (`-fsafe-cxx`) check:
-  `scripts/check-safecc.sh --scope sde`. It is strict: allowlist refusals in
-  the checked functions fail. Write it in the Safe-SerenityOS subset: AK
+  `scripts/check-safecc.sh --scope sde`. It is strict: both checked **headers**
+  and checked **functions** (`.h` and `.cpp` outside `src/unchecked/`) must
+  pass with zero safety diagnostics and zero allowlist refusals; any diagnostic
+  in either a checked header or a checked function fails the gate. Write
+  checked headers and functions in the Safe-SerenityOS subset: AK
   owners (`Vector`, `ByteString`, `Optional`, `NonnullOwnPtr`, `ErrorOr`) and
   views (`Span`, `StringView`) instead of `new`/raw owning pointers/
   pointer+length, `static_cast` instead of C casts, no `const_cast`, C arrays,

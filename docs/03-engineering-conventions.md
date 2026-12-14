@@ -18,8 +18,11 @@ against; a result there is the result users get. See `AGENTS.md` for the exact
 
 `safecc` (the `safec` package) is the development-time checker for the Wayland
 server and `libgui-wayland`. `scripts/check-safecc.sh` runs the safe-c
-toolchain's lifetime-safety analysis over both compile databases and reports
-use-after-free, dangling-reference and borrow-invalidation findings. safecc is
+toolchain's lifetime-safety analysis over the SerenityOS layer, and
+`scripts/check-safecc.sh --scope sde` runs the documented `safec++ -fsyntax-only`
+(`-fsafe-cxx`) check over the checked SDE layer. Both checked **headers** and
+checked **functions** outside `src/unchecked/` must pass the `safecc` checks
+cleanly with zero safety diagnostics and zero allowlist refusals. safecc is
 **not** a build dependency: the `serenity-*` APK templates build with the
 distribution's normal clang/LLVM, and no shipped binary is built with
 `-fsafe-cxx`.

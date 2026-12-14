@@ -111,13 +111,10 @@ def is_target_sde(path, sde_root):
 def trusted_include(path, libgui_root, sde_root="", safe_cxx=False):
     if path.startswith(libgui_root + "/serenity") or path.startswith(libgui_root + "/build/lagom"):
         return True
-    # The checked SDE layer's headers (including the src/unchecked boundary
-    # headers) are a trusted library for -fsafe-cxx; the .cpp under test is
-    # still checked.
-    if safe_cxx and (
-        path.startswith(libgui_root + "/src")
-        or (sde_root and path.startswith(sde_root + "/Services/WindowServer/src"))
-    ):
+    # Only the explicit src/unchecked boundary directories are trusted system
+    # headers for -fsafe-cxx; checked SDE headers and sources must both pass
+    # the safecc checks cleanly.
+    if safe_cxx and "/src/unchecked" in path:
         return True
     return False
 
@@ -321,22 +318,21 @@ def main():
             report.append(f"baselined: {path}:{line}: {kind}: {message}")
         if header_safety or header_policy:
             report.append(
-                f"safecc: trusted checked headers: {len(header_safety)} safety, {len(header_policy)} policy diagnostics"
+                f"safecc: checked headers: {len(header_safety)} safety, {len(header_policy)} policy diagnostics"
             )
-            if options.verbose:
-                for path, line, kind, message, unit in header_safety + header_policy:
-                    report.append(f"trusted header: {path}:{line}: {kind}: {message}")
+            for path, line, kind, message, unit in header_safety + header_policy:
+                report.append(f"checked header: {path}:{line}: {kind}: {message}")
         for path, returncode, output in failures:
             report.append(f"{path}: checker failed with exit {returncode}\n{output}")
 
         text = "\n".join(report) + "\n"
-        if options.verbose or main_safety or main_policy or failures:
+        if options.verbose or main_safety or main_policy or header_safety or header_policy or failures:
             sys.stdout.write(text)
         if options.report:
             with open(options.report, "w") as handle:
                 handle.write(text)
             print(f"safecc: report written to {options.report}")
-        return 1 if main_safety or (strict and main_policy) or failures else 0
+        return 1 if main_safety or header_safety or (strict and (main_policy or header_policy)) or failures else 0
 
     report.append(f"safecc: {len(jobs)} translation units checked")
     report.append(f"safecc: {sum(1 for _, _, kind, _, _ in findings if kind == 'error')} errors, "
