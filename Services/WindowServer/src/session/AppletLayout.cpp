@@ -26,8 +26,10 @@ Layout layout(Vector<Applet> const& applets, Vector<ByteString> const& configure
     });
 
     int total_width = 0;
-    for (size_t index : order)
-        total_width += max(0, applets[index].size.width()) + spacing;
+    for (size_t i = 0; i < order.size(); ++i) {
+        int const width = applets[order[i]].size.width();
+        total_width += (width > 0 ? width : 0) + spacing;
+    }
     if (!order.is_empty())
         total_width -= spacing; // No spacing after the last one.
 
@@ -35,7 +37,8 @@ Layout layout(Vector<Applet> const& applets, Vector<ByteString> const& configure
     result.area_size = { total_width, area_height };
 
     int right_edge_x = total_width;
-    for (size_t index : order) {
+    for (size_t i = 0; i < order.size(); ++i) {
+        auto const index = order[i];
         int const width = applets[index].size.width();
         int const height = applets[index].size.height();
         Gfx::IntRect rect { right_edge_x - width, 0, width, height };

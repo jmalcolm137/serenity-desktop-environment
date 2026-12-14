@@ -94,12 +94,12 @@ struct StackOverlayMetrics {
 
 // The overlay's frame, centred on the usable area: the grid plus its padding, and
 // the margin around that.
-Gfx::IntRect stack_overlay_frame(Gfx::IntRect const& usable_area, int rows, int columns, StackOverlayMetrics const& metrics = {});
+Gfx::IntRect stack_overlay_frame(Gfx::IntRect const& usable_area, int rows, int columns, StackOverlayMetrics metrics = {});
 
 // The rect of one cell of the grid, in the overlay's own coordinate space (what
 // the painter draws in: 0,0 is the frame's top-left corner, so add the frame's
 // location to place it on screen).
-Gfx::IntRect stack_overlay_cell(int rows, int columns, int row, int column, StackOverlayMetrics const& metrics = {});
+Gfx::IntRect stack_overlay_cell(int rows, int columns, int row, int column, StackOverlayMetrics metrics = {});
 
 // How far the outgoing and incoming stacks are offset while switching from one
 // stack to another, so the incoming stack slides in from the side it came from

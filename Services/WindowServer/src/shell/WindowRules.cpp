@@ -111,7 +111,7 @@ bool switcher_lists_window(SwitcherWindow const& window, bool current_workspace_
     return true;
 }
 
-Gfx::IntRect stack_overlay_frame(Gfx::IntRect const& usable_area, int rows, int columns, StackOverlayMetrics const& metrics)
+Gfx::IntRect stack_overlay_frame(Gfx::IntRect const& usable_area, int rows, int columns, StackOverlayMetrics metrics)
 {
     Gfx::IntSize const content {
         columns * (metrics.cell_width + metrics.padding) - metrics.padding,
@@ -126,7 +126,7 @@ Gfx::IntRect stack_overlay_frame(Gfx::IntRect const& usable_area, int rows, int 
     return frame;
 }
 
-Gfx::IntRect stack_overlay_cell(int rows, int columns, int row, int column, StackOverlayMetrics const& metrics)
+Gfx::IntRect stack_overlay_cell(int rows, int columns, int row, int column, StackOverlayMetrics metrics)
 {
     auto const frame = stack_overlay_frame({}, rows, columns, metrics);
     // The frame is the content inflated by the margin times two, so the content is

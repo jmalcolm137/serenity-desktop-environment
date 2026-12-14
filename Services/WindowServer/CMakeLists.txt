@@ -164,13 +164,14 @@ add_executable(WindowServer
     # Core compositor, model, config, focus and instrumentation.
     src/unchecked/main.cpp
     src/unchecked/Compositor.cpp
-    src/Config.cpp
+    src/unchecked/Config.cpp
     src/ConfigRules.cpp
     src/unchecked/Focus.cpp
     src/unchecked/Interop.cpp
     src/unchecked/Performance.cpp
     src/unchecked/Resources.cpp
-    src/Trace.cpp
+    src/unchecked/Trace.cpp
+    src/unchecked/KeySymbols.cpp
     src/unchecked/WlcsControl.cpp
     # Input (pointer, keyboard, tablet, IME, DnD, EIS capture, virtual input).
     src/unchecked/input/DragAndDrop.cpp
