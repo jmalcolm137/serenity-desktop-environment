@@ -13,6 +13,5 @@ extern "C" {
 #include <wayland-server-core.h>
 #include <wlr/util/box.h>
 #include <wlr/types/wlr_input_device.h>
-#include <xkbcommon/xkbcommon.h>
-#include <xkbcommon/xkbcommon-keysyms.h>
+#include "XkbCommon.h"
 }

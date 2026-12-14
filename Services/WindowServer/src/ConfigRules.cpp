@@ -5,7 +5,7 @@
  */
 
 #include "ConfigRules.h"
-#include "unchecked/ServerTypes.h"
+#include "unchecked/XkbCommon.h"
 
 #include <AK/Math.h>
 #include <AK/StringUtils.h>
