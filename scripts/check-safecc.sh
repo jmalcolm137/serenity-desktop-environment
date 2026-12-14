@@ -26,6 +26,9 @@ JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 if [[ "${SDE_SAFECC_IN_CONTAINER:-0}" != 1 ]]; then
     HALCYON_BUILD_ROOT="$(realpath "${HALCYON_BUILD_ROOT:-$SDE_ROOT/../cports/bldroot}")"
     SAFEC_APK="${SAFEC_APK:-$(ls "$SDE_ROOT/../cports/packages/halcyon-extra/x86_64"/safec-*.apk 2>/dev/null | head -1)}"
+    if [[ -n "$SAFEC_APK" ]]; then
+        SAFEC_APK="$(realpath "$SAFEC_APK")"
+    fi
     if ! command -v podman >/dev/null 2>&1; then
         echo "check-safecc: podman is required (see AGENTS.md)" >&2
         exit 1
@@ -41,9 +44,9 @@ if [[ "${SDE_SAFECC_IN_CONTAINER:-0}" != 1 ]]; then
     exec podman run --rm --cpus "$JOBS" --network host \
         "${mounts[@]}" \
         -e SDE_SAFECC_IN_CONTAINER=1 \
+        -e "SAFEC_APK=$SAFEC_APK" \
         -e SDE_ROOT \
         -e LIBGUI_WAYLAND_ROOT \
-        -e SAFEC_APK \
         --rootfs "$HALCYON_BUILD_ROOT" \
         /bin/bash "$SDE_ROOT/scripts/check-safecc.sh" "$@"
 fi
