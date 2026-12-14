@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 static void x11_place_frame(X11Toplevel& toplevel);
 static void x11_update_class(X11Toplevel& toplevel);

@@ -5,6 +5,7 @@
  */
 
 #include "Config.h"
+#include "unchecked/ServerTypes.h"
 #include "ConfigRules.h"
 
 #include <AK/Array.h>
@@ -19,7 +20,6 @@
 #include <LibCore/Timer.h>
 #include <LibXDG/BaseDirs.h>
 #include <stdlib.h>
-#include <xkbcommon/xkbcommon.h>
 
 namespace Config {
 

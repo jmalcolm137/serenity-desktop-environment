@@ -18,11 +18,10 @@
 #include <WindowServer/WindowType.h>
 #include <WindowServer/WindowMode.h>
 
-#include <linux/input-event-codes.h>
 #include <string.h>
 #include <unistd.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 // --- X11 server-side decoration frames -------------------------------------
 

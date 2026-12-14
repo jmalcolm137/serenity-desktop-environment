@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 // Desktop background: a wallpaper image (optional) drawn over the theme's
 // background colour. The Display Settings app writes the choice (image, mode and

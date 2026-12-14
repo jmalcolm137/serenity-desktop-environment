@@ -7,10 +7,9 @@
 #include "Compositor.h"
 #include "XdgToplevelDrag.h"
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 extern "C" {
-#include "xdg-toplevel-drag-v1-server-protocol.h"
 }
 
 // xdg-toplevel-drag-v1 has no wlroots manager on 0.20, so the compositor serves

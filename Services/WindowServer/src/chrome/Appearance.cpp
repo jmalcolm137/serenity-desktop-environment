@@ -23,7 +23,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 static ByteString theme_broker_path()
 {

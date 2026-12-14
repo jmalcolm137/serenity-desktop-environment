@@ -85,7 +85,7 @@ def parser():
 
 
 def is_target_libgui(path, libgui_root):
-    if "/src/test/" in path:
+    if "/src/test/" in path or "/src/unchecked/" in path:
         return False
     if path.startswith(libgui_root + "/src/"):
         return True
@@ -93,6 +93,8 @@ def is_target_libgui(path, libgui_root):
 
 
 def is_target_sde(path, sde_root):
+    if "/src/unchecked/" in path:
+        return False
     return path.startswith(sde_root + "/Services/WindowServer/")
 
 

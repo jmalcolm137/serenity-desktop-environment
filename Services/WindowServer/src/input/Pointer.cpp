@@ -22,13 +22,10 @@
 #include "XdgShell.h"
 
 #include <fcntl.h>
-#include <linux/input-event-codes.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 extern "C" {
-#include "pointer-warp-v1-server-protocol.h"
-#include "serenity-window-server-protocol.h"
 }
 
 // --- cursor / pointer -----------------------------------------------------

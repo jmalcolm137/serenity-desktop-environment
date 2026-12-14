@@ -13,10 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 extern "C" {
-#include "serenity-virtual-input-server-protocol.h"
 }
 
 // --- serenity-virtual-input (test harness) ---------------------------------

@@ -14,7 +14,7 @@
 
 #include <AK/StringBuilder.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 // --- input device configuration (R4.6) ------------------------------------
 

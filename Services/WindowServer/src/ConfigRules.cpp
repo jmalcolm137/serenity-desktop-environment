@@ -5,10 +5,10 @@
  */
 
 #include "ConfigRules.h"
+#include "unchecked/ServerTypes.h"
 
 #include <AK/Math.h>
 #include <AK/StringUtils.h>
-#include <xkbcommon/xkbcommon.h>
 
 namespace ConfigRules {
 

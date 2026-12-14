@@ -5,6 +5,7 @@
  */
 
 #include "InputMethod.h"
+#include "unchecked/Wlroots.h"
 
 #include <AK/Format.h>
 #include <AK/NonnullOwnPtr.h>
@@ -14,23 +15,12 @@
 #include <LibGfx/Rect.h>
 
 #include "Server.h"
-#include "wlr_input_method_v2_cxx.h"
+#include "unchecked/wlr_input_method_v2_cxx.h"
 
 extern "C" {
-#include <wayland-server-core.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_keyboard.h>
-#include <wlr/types/wlr_layer_shell_v1.h>
-#include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_text_input_v3.h>
-#include <wlr/types/wlr_xdg_shell.h>
-#include <wlr/util/box.h>
 // wlroots' xwayland.h declares a C field named `class`, a C++ keyword; rename it
 // for the duration of the include (we never read that field).
 #define class class_
-#include <wlr/xwayland/xwayland.h>
 #undef class
 }
 

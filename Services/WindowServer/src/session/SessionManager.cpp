@@ -5,6 +5,7 @@
  */
 
 #include "SessionManager.h"
+#include "unchecked/Wlroots.h"
 
 #include <AK/ByteString.h>
 #include <AK/HashMap.h>
@@ -22,10 +23,6 @@
 #include "Server.h"
 
 extern "C" {
-#include <wayland-server-core.h>
-#include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
-#include "xdg-session-management-v1-server-protocol.h"
 }
 
 namespace SessionManager {

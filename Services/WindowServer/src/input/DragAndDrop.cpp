@@ -9,7 +9,7 @@
 #include "Pointer.h"
 #include "XdgToplevelDrag.h"
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 // The layout-space origin of a surface (toplevel, layer surface or popup), used
 // by pointer constraints and wp-pointer-warp-v1.

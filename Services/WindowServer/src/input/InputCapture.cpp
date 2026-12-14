@@ -5,6 +5,7 @@
  */
 
 #include "InputCapture.h"
+#include "unchecked/Wlroots.h"
 
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -33,13 +34,7 @@
 #include "Server.h"
 
 extern "C" {
-#include <wayland-server-core.h>
 #include <libeis.h>
-#include <wlr/types/wlr_cursor.h>
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
-#include <xkbcommon/xkbcommon.h>
-#include "serenity-input-capture-server-protocol.h"
 }
 
 // InputCapture capability bits (match the portal's SupportedCapabilities).

@@ -33,10 +33,9 @@
 #include <LibXDG/IconTheme.h>
 #include <string.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 extern "C" {
-#include "serenity-window-server-protocol.h"
 }
 
 // --- xdg toplevels / popups ----------------------------------------------

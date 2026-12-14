@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 // --- ext-session-lock-v1 ---------------------------------------------------
 // The compositor must cover every output with a configured lock surface before

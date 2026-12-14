@@ -35,6 +35,7 @@
 // InputCapture (protocols with their own state).
 
 #include <AK/ByteString.h>
+#include "unchecked/ServerTypes.h"
 #include <AK/Error.h>
 #include <AK/Format.h>
 #include <AK/NonnullOwnPtr.h>
@@ -47,7 +48,6 @@
 #include "Config.h"
 #include "Server.h"
 
-#include <xkbcommon/xkbcommon.h>
 
 // R6/N8: the compositor's verbosity ([Log] Level in WindowServer.ini, overridden
 // by SDE_LOG_LEVEL). It sets wlroots' log level and gates our own messages.

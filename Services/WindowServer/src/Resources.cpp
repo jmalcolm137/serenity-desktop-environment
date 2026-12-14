@@ -15,7 +15,7 @@
 #include <LibGfx/Palette.h>
 #include <LibGfx/Path.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 FrameIcons g_frame_icons;
 

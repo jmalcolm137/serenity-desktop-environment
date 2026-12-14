@@ -10,7 +10,7 @@
 #include "Pointer.h"
 #include "Tablet.h"
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 // zwp-tablet-v2 (pen/tablet). wlroots reports tool events through the cursor; the
 // compositor wraps each tablet/tool in its v2 counterpart and forwards surface

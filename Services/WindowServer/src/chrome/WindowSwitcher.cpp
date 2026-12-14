@@ -5,6 +5,7 @@
  */
 
 #include "WindowSwitcher.h"
+#include "unchecked/Wlroots.h"
 
 #include <AK/ByteString.h>
 #include <AK/InsertionSort.h>
@@ -14,18 +15,12 @@
 #include <LibGfx/Painter.h>
 #include <LibGfx/Palette.h>
 #include <LibGfx/StylePainter.h>
-#include <xkbcommon/xkbcommon.h>
 
 #include "Overlays.h"
 #include "WindowManager.h"
 
 // wlroots is a C library and does not wrap its headers in extern "C", so we do.
 extern "C" {
-#include <wlr/types/wlr_cursor.h>
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 }
 
 // The Alt+Tab switcher, drawn to match SerenityOS's

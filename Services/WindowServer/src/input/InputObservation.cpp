@@ -19,13 +19,12 @@
 
 #include "Compositor.h"
 #include "DragAndDrop.h"
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 #include <climits>
 #include <cmath>
 
 extern "C" {
-#include "ext-input-observation-v1-server-protocol.h"
 }
 
 namespace {

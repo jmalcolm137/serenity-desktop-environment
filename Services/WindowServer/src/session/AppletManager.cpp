@@ -5,6 +5,7 @@
  */
 
 #include "AppletManager.h"
+#include "unchecked/Wlroots.h"
 
 #include "AppletLayout.h"
 
@@ -18,8 +19,6 @@
 
 // wlroots is a C library and does not wrap its headers in extern "C", so we do.
 extern "C" {
-#include <wlr/types/wlr_layer_shell_v1.h>
-#include <wlr/types/wlr_scene.h>
 }
 
 namespace AppletManager {

@@ -23,12 +23,7 @@
 #include "Overlays.h" // ChromeNode
 #include "WindowRules.h" // WindowTileType, tile geometry
 
-// wlroots is a C library and does not wrap its headers in extern "C", so we do.
-extern "C" {
-#include <wayland-server-core.h> // wl_listener, wl_resource, wl_display
-#include <wlr/util/box.h>        // wlr_box (held by value below)
-#include <wlr/types/wlr_input_device.h> // wlr_input_device* (pointer_devices, R4.6)
-}
+#include "unchecked/ServerTypes.h"
 
 // wlroots pointer types the compositor model refers to. Defining them here, in
 // the compositor's own header, means the policy modules only pull in wlroots

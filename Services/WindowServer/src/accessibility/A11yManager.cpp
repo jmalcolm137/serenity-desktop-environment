@@ -27,13 +27,12 @@
 
 #include "Compositor.h"
 #include "Pointer.h"
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 #include <AK/ByteString.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Vector.h>
 #include <portal/dbus.h>
-#include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <cstdlib>
 #include <cstring>

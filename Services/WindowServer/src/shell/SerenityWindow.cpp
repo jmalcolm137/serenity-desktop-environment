@@ -21,10 +21,9 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 extern "C" {
-#include "serenity-window-server-protocol.h"
 }
 
 // --- serenity-window (compositor -> LibWindowServer chrome control) --------

@@ -17,3 +17,5 @@ extern "C" {
 #include <wlr/types/wlr_input_method_v2.h>
 #undef delete
 }
+
+#include "Wlroots.h"

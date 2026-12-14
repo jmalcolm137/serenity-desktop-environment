@@ -9,7 +9,7 @@
 #include "SessionLock.h"
 #include "Performance.h"
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 // --- session safety net (R4.1) --------------------------------------------
 // Idle notification (ext-idle-notify-v1), idle inhibition (zwp_idle_inhibit_v1)

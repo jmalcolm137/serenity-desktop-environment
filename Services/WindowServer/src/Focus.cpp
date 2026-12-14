@@ -14,7 +14,7 @@
 #include "WindowManager.h"
 #include "XWaylandFrame.h"
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 static Toplevel* toplevel_from_handle(wlr_foreign_toplevel_handle_v1* handle)
 {

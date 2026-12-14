@@ -12,10 +12,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 extern "C" {
-#include "serenity-wlcs-control-server-protocol.h"
 }
 
 // --- serenity-wlcs-control (test harness) -----------------------------------

@@ -72,6 +72,7 @@ static inline char const* xwayland_surface_class(wlr_xwayland_surface* surface) 
 #include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
 #include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_text_input_v3.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
@@ -94,6 +95,21 @@ static inline char const* xwayland_surface_class(wlr_xwayland_surface* surface) 
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
+#include <wlr/util/box.h>
 #include <xkbcommon/xkbcommon.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
+#include <drm_fourcc.h>
+#include <linux/input-event-codes.h>
+
+// Generated server protocol headers. They are C ABI too; keep them in the
+// boundary rather than in the policy/compositor sources.
+#include "xdg-session-management-v1-server-protocol.h"
+#include "ext-input-observation-v1-server-protocol.h"
+#include "serenity-virtual-input-server-protocol.h"
+#include "serenity-input-capture-server-protocol.h"
+#include "pointer-warp-v1-server-protocol.h"
+#include "serenity-window-server-protocol.h"
+#include "serenity-wlcs-control-server-protocol.h"
+#include "xdg-toplevel-drag-v1-server-protocol.h"
 
 }

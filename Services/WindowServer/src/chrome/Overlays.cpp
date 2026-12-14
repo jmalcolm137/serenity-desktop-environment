@@ -5,19 +5,15 @@
  */
 
 #include "Overlays.h"
+#include "unchecked/Wlroots.h"
 
 #include <AK/ScopeGuard.h>
 #include <LibGfx/Painter.h>
 #include <cmath>
-#include <drm_fourcc.h>
 #include <string.h>
 
 // wlroots is a C library and does not wrap its headers in extern "C", so we do.
 extern "C" {
-#include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_scene.h>
 }
 
 // --- output scale (HiDPI stopgap) -------------------------------------------

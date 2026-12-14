@@ -5,6 +5,7 @@
  */
 
 #include "WindowManager.h"
+#include "unchecked/Wlroots.h"
 
 #include <AK/ByteString.h>
 #include <AK/Optional.h>
@@ -22,7 +23,6 @@
 #include <WindowServer/WindowManagerServerEndpoint.h>
 #include <WindowServer/WindowType.h>
 #include <string.h>
-#include <xkbcommon/xkbcommon.h>
 
 #include "AppletManager.h"
 #include "Compositor.h"
@@ -36,12 +36,6 @@
 
 // wlroots is a C library and does not wrap its headers in extern "C", so we do.
 extern "C" {
-#include <wlr/types/wlr_cursor.h>
-#include <wlr/types/wlr_keyboard.h>
-#include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_xdg_shell.h>
-#include <wlr/util/edges.h>
 }
 
 namespace WindowManager {

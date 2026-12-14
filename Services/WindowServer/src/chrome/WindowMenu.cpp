@@ -18,13 +18,11 @@
 #include <LibGfx/Palette.h>
 
 #include <fcntl.h>
-#include <linux/input-event-codes.h>
 #include <unistd.h>
 
-#include "Wlroots.h"
+#include "unchecked/Wlroots.h"
 
 extern "C" {
-#include "serenity-window-server-protocol.h"
 }
 
 static int window_menu_item_height()
