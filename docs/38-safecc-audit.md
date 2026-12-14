@@ -1,0 +1,83 @@
+# safecc audit: Wayland server and LibGUI
+
+**Status:** Complete · **Date:** 2026-12-13
+**Tool:** safe-c 0.5.11 (`safecc`/`safec++`, clang 24.0.0git), lifetime-safety analysis
+**Revisions:** `serenity-desktop-environment` `686e3a6`, `libgui-wayland` `6a0029d`
+
+## Scope
+
+The check covers the translation units this project maintains:
+
+| Component | Sources | Translation units |
+|---|---|---|
+| LibWM, the Wayland server | `libgui-wayland/src/` | 21 |
+| LibGUI | `libgui-wayland/serenity/Userland/Libraries/LibGUI/` | 128 |
+| WindowServer (SDE compositor) | `Services/WindowServer/` | 46 |
+
+Reproduce with `scripts/check-safecc.sh`, which runs the check inside the
+Halcyon build container (see `AGENTS.md`). The report is written to
+`build/safecc-report.txt`.
+
+The checker runs the safe-c toolchain's `clang++` with `-Wlifetime-safety`
+(use-after-free, use-after-scope, stack-return, dangling-field and
+borrow-invalidation diagnostics) plus `-Wlifetime-safety-experimental-invalidation`.
+Upstream Serenity headers (the `serenity` tree and the generated Lagom build
+tree) are passed with `-isystem`, i.e. treated as a trusted library, so the
+report covers the code we maintain rather than the unmodified framework it is
+built on. This is the tool's documented mode for libraries that have not been
+ported to Safe C++ yet.
+
+The Safe C++ allowlist (`safec++ -fsafe-cxx`) was also run for reference. It
+rejects the language constructs the framework still uses (raw pointers, `new`,
+C arrays, unions, hand-written copy/move operations); a single LibGUI
+translation unit produces thousands of such refusals. Those are not defects:
+the project deliberately does not build with `-fsafe-cxx`, and `AGENTS.md` R2
+keeps safecc out of the APK templates. The useful signal for this codebase is
+the lifetime-safety analysis.
+
+## Findings
+
+### SC-1: `AK::TypedTransfer<T>::delete_` — parameter invalidated (false positive)
+
+`AK/TypedTransfer.h:73` reports `parameter 'ptr' is later invalidated` at the
+`ptr[i].~T()` call (154 instances, one per instantiation). The function's job
+is to destroy the pointed-to objects; the parameter is not used afterwards and
+the memory is owned by the caller. The analysis cannot model "destroy in
+place" and treats the destructor call as invalidating the pointer. This is a
+false positive in unmodified upstream AK, not a defect in the Wayland server
+or LibGUI.
+
+**Resolution:** upstream headers are a trusted include; no code change. The
+diagnostic stays visible if the framework tree is checked directly.
+
+### SC-2: `AK::ErrorOr<T>::operator=` — borrow invalidated (false positive)
+
+`AK/Error.h:172` reports `a call that may change memory a borrow still in use
+points into` at `m_error.~ErrorType()` in the move-assignment operator. It is
+triggered by ordinary assignments of non-trivial `ErrorOr` values, for example
+`FileSystemModel.cpp` thumbnail loads and `WaylandSeat.cpp:1210` cursor loads.
+The minimal reproduction is an `ErrorOr<AK::ByteString>` assignment; it fails
+the same way, so the diagnostic is about `ErrorOr`'s implementation, not the
+callers.
+
+**Resolution:** same as SC-1 — the header is a trusted include. The move
+assignment is correct: it destroys the active member before constructing the
+new one, and `m_is_error` is updated after construction.
+
+### SC-3: `<execinfo.h>` on musl (build-environment difference)
+
+`LibGUI/Application.cpp` includes `<execinfo.h>`, which the host (glibc) build
+has and the musl Halcyon build does not. The Halcyon package already guards
+the include and the backtrace calls with `__GLIBC__`
+(`serenity-lagom/patches/0009-libgui-execinfo-musl.patch` and the SDE patch
+`patches-sde/0001-execinfo-musl.patch`).
+
+**Resolution:** the checker supplies a minimal `execinfo.h` stub on its include
+path, so the translation unit is still analysed; no shipped code changes.
+
+## Result
+
+195 translation units checked: **0 errors, 0 warnings** after the trusted-header
+policy above. No use-after-free, dangling reference, stack-return or genuine
+borrow-invalidation defect was found in the Wayland server, LibGUI or the SDE
+WindowServer.

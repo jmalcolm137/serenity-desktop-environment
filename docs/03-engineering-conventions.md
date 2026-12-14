@@ -7,6 +7,23 @@ These are binding conventions for all Serenity Desktop Environment (SDE) code in
 repository. They exist so the SDE reads as SerenityOS userland that happens to run on Linux,
 and so it stays upstream-friendly.
 
+## D0: Develop and check inside a Halcyon Linux container
+
+All Serenity Desktop Environment work — building, testing, profiling and
+running the memory-safety checker — happens inside the Halcyon Linux package
+build container (the `cbuild` build root at `../cports/bldroot`), never on the
+host. The container is the Halcyon userland and toolchain the packages ship
+against; a result there is the result users get. See `AGENTS.md` for the exact
+`podman` invocation.
+
+`safecc` (the `safec` package) is the development-time checker for the Wayland
+server and `libgui-wayland`. `scripts/check-safecc.sh` runs the safe-c
+toolchain's lifetime-safety analysis over both compile databases and reports
+use-after-free, dangling-reference and borrow-invalidation findings. safecc is
+**not** a build dependency: the `serenity-*` APK templates build with the
+distribution's normal clang/LLVM, and no shipped binary is built with
+`-fsafe-cxx`.
+
 ## D1: Build on the SerenityOS libraries
 
 Every SDE component links the SerenityOS userland libraries built by **`libgui-wayland`**
