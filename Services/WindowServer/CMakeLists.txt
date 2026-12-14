@@ -226,6 +226,7 @@ add_executable(WindowServer
 
 target_include_directories(WindowServer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/accessibility"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/input"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/shell"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chrome"
