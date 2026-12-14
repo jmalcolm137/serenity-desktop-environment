@@ -162,57 +162,57 @@ add_custom_command(
 
 add_executable(WindowServer
     # Core compositor, model, config, focus and instrumentation.
-    src/main.cpp
-    src/Compositor.cpp
+    src/unchecked/main.cpp
+    src/unchecked/Compositor.cpp
     src/Config.cpp
     src/ConfigRules.cpp
-    src/Focus.cpp
-    src/Interop.cpp
-    src/Performance.cpp
-    src/Resources.cpp
+    src/unchecked/Focus.cpp
+    src/unchecked/Interop.cpp
+    src/unchecked/Performance.cpp
+    src/unchecked/Resources.cpp
     src/Trace.cpp
-    src/WlcsControl.cpp
+    src/unchecked/WlcsControl.cpp
     # Input (pointer, keyboard, tablet, IME, DnD, EIS capture, virtual input).
-    src/input/DragAndDrop.cpp
-    src/input/InputObservation.cpp
-    src/input/InputCapture.cpp
-    src/input/InputDevices.cpp
-    src/input/InputMethod.cpp
-    src/input/Keyboard.cpp
-    src/input/Pointer.cpp
-    src/input/Tablet.cpp
-    src/input/VirtualInput.cpp
+    src/unchecked/input/DragAndDrop.cpp
+    src/unchecked/input/InputObservation.cpp
+    src/unchecked/input/InputCapture.cpp
+    src/unchecked/input/InputDevices.cpp
+    src/unchecked/input/InputMethod.cpp
+    src/unchecked/input/Keyboard.cpp
+    src/unchecked/input/Pointer.cpp
+    src/unchecked/input/Tablet.cpp
+    src/unchecked/input/VirtualInput.cpp
     # Accessibility manager (KeyboardMonitor/PointerLocator for at-spi2-core).
-    src/accessibility/A11yManager.cpp
+    src/unchecked/accessibility/A11yManager.cpp
     # The small AK-side dbus-1 service layer (shared with the portals).
     "${CMAKE_SOURCE_DIR}/Tools/portal/dbus.cpp"
     # Shell protocols and window management (XDG, XWayland, layer-shell, WMS).
-    src/shell/LayerShell.cpp
-    src/shell/SerenityWindow.cpp
-    src/shell/WindowManager.cpp
+    src/unchecked/shell/LayerShell.cpp
+    src/unchecked/shell/SerenityWindow.cpp
+    src/unchecked/shell/WindowManager.cpp
     src/shell/WindowRules.cpp
-    src/shell/XWayland.cpp
-    src/shell/XdgShell.cpp
-    src/shell/XdgToplevelDrag.cpp
+    src/unchecked/shell/XWayland.cpp
+    src/unchecked/shell/XdgShell.cpp
+    src/unchecked/shell/XdgToplevelDrag.cpp
     # Window chrome, overlays, themes, wallpaper and animations.
-    src/chrome/Animations.cpp
-    src/chrome/Appearance.cpp
-    src/chrome/CursorHighlight.cpp
-    src/chrome/Frame.cpp
-    src/chrome/Overlays.cpp
-    src/chrome/Wallpaper.cpp
-    src/chrome/WindowMenu.cpp
-    src/chrome/WindowSwitcher.cpp
-    src/chrome/XWaylandFrame.cpp
+    src/unchecked/chrome/Animations.cpp
+    src/unchecked/chrome/Appearance.cpp
+    src/unchecked/chrome/CursorHighlight.cpp
+    src/unchecked/chrome/Frame.cpp
+    src/unchecked/chrome/Overlays.cpp
+    src/unchecked/chrome/Wallpaper.cpp
+    src/unchecked/chrome/WindowMenu.cpp
+    src/unchecked/chrome/WindowSwitcher.cpp
+    src/unchecked/chrome/XWaylandFrame.cpp
     # Output layout and modes.
-    src/output/Output.cpp
-    src/output/OutputManagement.cpp
+    src/unchecked/output/Output.cpp
+    src/unchecked/output/OutputManagement.cpp
     # Session lifecycle, lock, idle and taskbar applets.
     src/session/AppletLayout.cpp
-    src/session/AppletManager.cpp
-    src/session/Idle.cpp
-    src/session/SessionLock.cpp
-    src/session/SessionManager.cpp
+    src/unchecked/session/AppletManager.cpp
+    src/unchecked/session/Idle.cpp
+    src/unchecked/session/SessionLock.cpp
+    src/unchecked/session/SessionManager.cpp
     # Generated Wayland protocol glue.
     "${SERENITY_WINDOW_PROTOCOL_DIR}/serenity-window-protocol.c"
     "${SERENITY_WINDOW_PROTOCOL_DIR}/serenity-input-capture-protocol.c"
