@@ -6,6 +6,8 @@
 
 #include "KeySymbols.h"
 
+#include <AK/ByteString.h>
+
 #include "XkbCommon.h"
 
 namespace KeySymbols {
