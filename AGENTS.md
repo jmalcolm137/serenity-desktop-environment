@@ -50,3 +50,19 @@ distribution's normal clang/LLVM. Do not add `safec` to a template's
 `depends`/`makedepends`, and do not ship binaries built with `-fsafe-cxx`.
 The checker is used during development only; the released packages stay
 buildable with the normal toolchain.
+
+## R3: AK and the SerenityOS libraries before the C++ standard library
+
+safecc's suggested fixes often use the C++ standard library (`std::vector`,
+`std::string`, `std::span`, `std::optional`, `std::unique_ptr`, …). This
+project does not use those where SerenityOS already provides the facility:
+use AK and the SerenityOS libraries (`Vector`, `ByteString`/`String`,
+`Span`, `Optional`, `NonnullOwnPtr`/`OwnPtr`, `RefPtr`/`NonnullRefPtr`,
+`ErrorOr`, `HashMap`, …) and the conventions in
+`docs/03-engineering-conventions.md` D1/D3/D6.
+
+When a safecc finding suggests a standard-library rewrite, translate the
+suggestion to the SerenityOS equivalent and keep the safety property that the
+suggestion was about (owned instead of borrowed, bounded instead of raw,
+checked instead of unchecked). Do not introduce `std::` types into SDE or
+LibGUI code that deliberately uses AK.

@@ -24,6 +24,12 @@ use-after-free, dangling-reference and borrow-invalidation findings. safecc is
 distribution's normal clang/LLVM, and no shipped binary is built with
 `-fsafe-cxx`.
 
+safecc's suggested rewrites often use the C++ standard library. This project
+uses AK and the SerenityOS libraries instead (`Vector`, `ByteString`, `Span`,
+`Optional`, `OwnPtr`, `ErrorOr`, …); translate a safecc suggestion to the
+SerenityOS equivalent and keep the safety property, never introduce `std::`
+where AK already provides the facility (see D1, D3 and D6 below).
+
 ## D1: Build on the SerenityOS libraries
 
 Every SDE component links the SerenityOS userland libraries built by **`libgui-wayland`**
