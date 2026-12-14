@@ -60,9 +60,12 @@ Use the checks by layer:
   (`libgui-wayland` patch 0102) tell the checker which AK types are owners
   and which are views.
 - **The Wayland/C boundary** (raw `wl_*` pointers, `wl_listener` callbacks,
-  C ABI structs) cannot be Safe C++ by construction. Keep it in a small
-  unchecked layer compiled without `-fsafe-cxx`, and expose a checked
-  interface to the SDE logic above it.
+  C ABI structs) cannot be Safe C++ by construction. Keep it in
+  `libgui-wayland/src/unchecked/` and
+  `Services/WindowServer/src/unchecked/`, compiled without `-fsafe-cxx`, and
+  expose a checked interface to the SDE logic above it.
+  `scripts/check-unchecked-boundary.sh` fails if a checked source includes a
+  raw Wayland/C header.
 
 safecc is **not** a build or runtime dependency. The APK templates
 (`serenity-lagom`, `serenity-desktop`, `serenity-apps`) build with the

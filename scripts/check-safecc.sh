@@ -30,6 +30,10 @@ SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIBGUI_WAYLAND_ROOT="$(realpath "${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}")"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 
+# The boundary is a hard rule: no checked source may include a raw Wayland/C
+# header. It is a grep, so it runs before the container.
+"$SDE_ROOT/scripts/check-unchecked-boundary.sh"
+
 if [[ "${SDE_SAFECC_IN_CONTAINER:-0}" != 1 ]]; then
     HALCYON_BUILD_ROOT="$(realpath "${HALCYON_BUILD_ROOT:-$SDE_ROOT/../cports/bldroot}")"
     SAFEC_APK="${SAFEC_APK:-$(ls "$SDE_ROOT/../cports/packages/halcyon-extra/x86_64"/safec-*.apk 2>/dev/null | head -1)}"

@@ -110,9 +110,18 @@ pointers from owner methods, plus temporaries/variables holding borrows.
 
 Those are not expressible in Safe C++ without an unchecked boundary: the
 Wayland protocol structs, `wl_listener` callbacks and the C ABI are raw by
-construction. The docs' `__unsafe` pattern applies: keep the C/Wayland glue
-in a small file/struct compiled **without** `-fsafe-cxx`, expose a checked
-interface, and write the SDE logic above it in the Safe-SerenityOS subset.
+construction. The boundary is now a directory in each tree:
+
+- `libgui-wayland/src/unchecked/` — `WaylandApi.h` (the only place the raw
+  Wayland/xkbcommon/generated client protocol headers are included) and
+  `WaylandCallbacks.cpp` (the `wl_listener` entry points);
+- `Services/WindowServer/src/unchecked/` — `Wlroots.h` (the full
+  wlroots/wayland-server/protocol set), `ServerTypes.h` (the minimal set for
+  the policy headers) and `wlr_input_method_v2_cxx.h`.
+
+`scripts/check-unchecked-boundary.sh` enforces that no checked source
+includes a raw C header. The boundary directories are compiled normally but
+excluded from `-fsafe-cxx`; the SDE logic above them is the checked layer.
 
 ### Safe-SerenityOS subset
 
