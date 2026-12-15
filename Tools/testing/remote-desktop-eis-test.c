@@ -11,7 +11,9 @@
 // It is a test-only client; the portal backend must already be running on the
 // session bus and a compositor must be reachable.
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 #include <dbus/dbus.h>
 #include <errno.h>
 #include <libei.h>

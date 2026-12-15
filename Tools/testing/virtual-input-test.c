@@ -31,7 +31,9 @@
 // offers one. Touch and tablet use the SDE test-only serenity-virtual-input
 // protocol (wlroots offers no virtual touch/tablet).
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include <stdint.h>
 #include <stdio.h>

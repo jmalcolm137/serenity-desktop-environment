@@ -3,7 +3,9 @@
 // both (docs/21-r5-protocol-parity-plan.md).
 //
 // SPDX-License-Identifier: BSD-2-Clause
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include <stdint.h>
 #include <stdio.h>

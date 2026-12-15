@@ -29,7 +29,9 @@
 // there is no GLib/GIO in the plumbing. The PipeWire, Wayland, GBM and
 // the capture code is unchanged.
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include "screencast.h"
 #include <LibXDG/PortalPolicy.h>
@@ -469,7 +471,7 @@ static void on_stream_add_buffer(void* data, struct pw_buffer* pw_buffer)
     // the negotiated video format matches it (build_enum_formats).
     uint32_t const capture_format = Portal::ShmPixels::is_supported(state->capture_shm_format)
         ? state->capture_shm_format
-        : WL_SHM_FORMAT_ARGB8888;
+        : static_cast<uint32_t>(WL_SHM_FORMAT_ARGB8888);
     bool const needs_conversion = Portal::ShmPixels::bytes_per_pixel(capture_format) != 4;
     int stride = state->stream_width * 4;
     size_t size = (size_t)stride * state->stream_height;
@@ -1410,7 +1412,7 @@ static void cursor_capture_frame(void)
         return;
     if (g_state.cursor_width <= 0 || g_state.cursor_height <= 0)
         return;
-    uint32_t shm_format = g_state.cursor_shm_format ? g_state.cursor_shm_format : WL_SHM_FORMAT_ARGB8888;
+    uint32_t shm_format = g_state.cursor_shm_format ? g_state.cursor_shm_format : static_cast<uint32_t>(WL_SHM_FORMAT_ARGB8888);
     if (!Portal::ShmPixels::is_supported(shm_format))
         return;
     int stride = g_state.cursor_width * Portal::ShmPixels::bytes_per_pixel(shm_format);

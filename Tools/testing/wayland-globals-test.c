@@ -13,7 +13,9 @@
 // even for protocol versions the client library does not know. Not part of the
 // desktop: a test tool.
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include <stdio.h>
 #include <wayland-client.h>

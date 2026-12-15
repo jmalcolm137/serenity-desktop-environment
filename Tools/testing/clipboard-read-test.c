@@ -8,7 +8,9 @@
 // session, opts into clipboard access, then reads text/plain through
 // Clipboard.SelectionRead and verifies the bytes supplied by
 // clipboard-owner-test.c.
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 #include <dbus/dbus.h>
 #include <errno.h>
 #include <stdio.h>

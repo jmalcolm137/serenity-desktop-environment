@@ -9,7 +9,9 @@
 // (wlr_xwayland_surface_fetch_icon + xcb_ewmh) and reports WM_CLASS.
 //
 // Usage: x11-icon-test   (uses DISPLAY; keeps the window mapped for ~6s)
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include <stdint.h>
 #include <stdio.h>

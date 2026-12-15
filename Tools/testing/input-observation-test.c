@@ -11,7 +11,9 @@
 // The second point is outside the surface and over no surface at all, which is
 // exactly what wl_pointer cannot report.
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>

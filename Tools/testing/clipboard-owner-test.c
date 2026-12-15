@@ -6,7 +6,9 @@
 
 // A test-only selection owner using ext-data-control-v1. It offers text/plain
 // containing "clipboard-portal-ok" and keeps the source alive until killed.
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

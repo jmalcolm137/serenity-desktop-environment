@@ -23,7 +23,9 @@
 // CONSUMER_UNTIL=#rrggbb stops as soon as a sampled pixel has that colour (the
 // buffer count is then only an upper bound).
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include <pipewire/pipewire.h>
 #include <spa/buffer/meta.h>

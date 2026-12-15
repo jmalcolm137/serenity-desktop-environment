@@ -11,7 +11,9 @@
 // docs/03-engineering-conventions.md D7). On a normal session, `grim` works
 // directly; this exists so the same capture path is scriptable with no extra
 // tools. Usage: sde-screenshot <out.ppm>
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include <stdbool.h>
 #include <stdint.h>

@@ -55,6 +55,7 @@ add_compile_options(
     -Wno-macro-redefined
     -Wno-c23-extensions
     -Wno-unused-private-field
+    -Wno-attributes
 )
 if (SDE_WARNINGS_AS_ERRORS)
     add_compile_options(-Werror)

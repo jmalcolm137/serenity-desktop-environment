@@ -10,7 +10,9 @@
 // routes an explicit drag (and renders its icon). Not part of the desktop: a test
 // tool.
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include <stdint.h>
 #include <stdio.h>

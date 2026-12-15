@@ -9,7 +9,9 @@
  * Usage: data-device-fuzz-test [--cases N]
  * Env:   SDE_FUZZ_SEED (default 1), SDE_FUZZ_CASES (default 500)
  */
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

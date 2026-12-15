@@ -18,7 +18,9 @@
 //
 // Not part of the desktop: a test tool.
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 #include <poll.h>
 #include <stdint.h>
 #include <stdio.h>

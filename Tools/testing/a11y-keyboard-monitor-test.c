@@ -18,7 +18,9 @@
 // The test driver starts it, injects keys with virtual-input-test, and checks
 // both what the screen reader saw and what the focused app received.
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 
 #include <dbus/dbus.h>
 #include <stdio.h>

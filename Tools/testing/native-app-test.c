@@ -5,7 +5,9 @@
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 #include <poll.h>
 #include <stdbool.h>
 #include <stdint.h>

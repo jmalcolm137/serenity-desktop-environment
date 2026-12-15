@@ -143,7 +143,7 @@ ErrorOr<int> serenity_main(Main::Arguments)
     expect(clamp_acceleration(1.0, defaults) == 1.0, "an in-range acceleration is kept");
     expect(clamp_acceleration(0.1, defaults) == defaults.accel_min, "a too-low acceleration is raised to the minimum");
     expect(clamp_acceleration(9.0, defaults) == defaults.accel_max, "a too-high acceleration is lowered to the maximum");
-    expect(clamp_scroll_step(0, defaults) == defaults.scroll_step_min, "a zero scroll step is raised to the minimum");
+    expect(clamp_scroll_step(0, defaults) == static_cast<int>(defaults.scroll_step_min), "a zero scroll step is raised to the minimum");
     expect(clamp_scroll_step(7, defaults) == 7, "a valid scroll step is kept (no upper bound)");
     expect(clamp_double_click_speed(50, defaults) == defaults.double_click_min, "a too-fast double-click is slowed to the minimum");
     expect(clamp_double_click_speed(5000, defaults) == defaults.double_click_max, "a too-slow double-click is sped up to the maximum");

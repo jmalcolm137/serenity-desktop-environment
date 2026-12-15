@@ -8,7 +8,7 @@
 #include "unchecked/Wlroots.h"
 
 #ifndef _GNU_SOURCE
-#define _GNU_SOURCE
+#    define _GNU_SOURCE
 #endif
 
 #include <AK/ByteString.h>

@@ -27,7 +27,9 @@
 // rather than leaving the head out.
 //
 // Exit status: 0 applied, 1 the compositor refused, 2 usage or connection error.
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#endif
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
