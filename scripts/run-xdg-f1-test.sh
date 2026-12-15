@@ -9,10 +9,11 @@ set -euo pipefail
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
 
-"$SDE_ROOT/scripts/build-target.sh" libwm-xdg-basedirs-test libwm-xdg-autostart-test sde-autostart >/dev/null
+"$SDE_ROOT/scripts/build-target.sh" libwm-xdg-basedirs-test libwm-xdg-autostart-test libwm-xdg-validation-test sde-autostart >/dev/null
 
 "$SDE_ROOT/build/test/libwm-xdg-basedirs-test"
 "$SDE_ROOT/build/test/libwm-xdg-autostart-test"
+"$SDE_ROOT/build/test/libwm-xdg-validation-test"
 
 # Smoke-test sde-autostart --dry-run against a private XDG tree.
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-xdg-f1.XXXXXX")"

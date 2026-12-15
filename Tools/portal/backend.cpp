@@ -60,6 +60,7 @@
 #include "usb.h"
 #include <LibXDG/Spawn.h>
 #include <LibXDG/Trash.h>
+#include <LibXDG/Validation.h>
 #include <limits.h>
 #include <unistd.h>
 
@@ -701,13 +702,7 @@ Optional<Portal::Value> generic_version_property(StringView property, u32 versio
 
 bool valid_filename_component(StringView name)
 {
-    if (name.is_empty() || name.length() > 255 || name == "."sv || name == ".."sv)
-        return false;
-    for (unsigned char character : name) {
-        if (character == '/' || character == '\\' || character == '\0' || character < 0x20 || character == 0x7f)
-            return false;
-    }
-    return true;
+    return XDG::valid_filename_component(name);
 }
 
 void handle_filechooser(Portal::MethodCall& call)

@@ -9,6 +9,7 @@
 #include "Keyboard.h"
 #include "Output.h"
 #include "SessionLock.h"
+#include "SessionPolicy.h"
 #include "Idle.h"
 
 #include <LibXDG/Spawn.h>
@@ -258,7 +259,8 @@ static void session_lock_destroy(wl_listener* listener, void*)
     server->lock.lock = nullptr;
     server->lock.unlock_requested = false;
 
-    if (was_locked && !explicit_unlock) {
+    auto const loss_action = SessionPolicy::lock_loss_action(was_locked, explicit_unlock, server->lock.respawn_attempted);
+    if (loss_action != SessionPolicy::LockLossAction::Unlock) {
         // The locker crashed or lost its connection while the session was
         // locked. Never fail open: keep the session locked and covered, and try
         // the configured locker once more.
@@ -267,7 +269,7 @@ static void session_lock_destroy(wl_listener* listener, void*)
         server->lock.locked_event_sent = false;
         update_lock_backdrop(*server);
         clear_pending_lock_keys();
-        if (!server->lock.respawn_attempted) {
+        if (loss_action == SessionPolicy::LockLossAction::HoldLockAndRespawn) {
             server->lock.respawn_attempted = true;
             if (!spawn_lock_client())
                 warnln("WindowServer: could not respawn the lock client; session remains locked");

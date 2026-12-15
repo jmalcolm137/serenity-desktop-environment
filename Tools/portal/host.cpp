@@ -23,6 +23,7 @@
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
 #include <LibThreading/Thread.h>
+#include <LibXDG/Validation.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -157,20 +158,7 @@ ByteString state_file(StringView name)
 
 bool valid_app_id(StringView app_id)
 {
-    if (app_id.is_empty() || app_id.length() > 255)
-        return false;
-    if (app_id[0] == '.' || app_id[app_id.length() - 1] == '.')
-        return false;
-    if (app_id.contains(".."sv))
-        return false;
-    for (unsigned char character : app_id) {
-        bool const alpha_numeric = (character >= 'a' && character <= 'z')
-            || (character >= 'A' && character <= 'Z')
-            || (character >= '0' && character <= '9');
-        if (!alpha_numeric && character != '.' && character != '_' && character != '-' && character != '+')
-            return false;
-    }
-    return true;
+    return XDG::valid_app_id(app_id);
 }
 
 ErrorOr<Optional<ByteString>> run_command(Vector<ByteString> const& arguments, bool capture_stdout)

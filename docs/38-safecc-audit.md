@@ -1,8 +1,14 @@
 # safecc audit: Wayland server and LibGUI
 
-**Status:** Complete · **Date:** 2026-12-13
+**Status:** Active gate · **Date:** 2026-12-14
 **Tool:** safe-c 0.5.11 (`safecc`/`safec++`, clang 24.0.0git), lifetime-safety analysis
-**Revisions:** `serenity-desktop-environment` `686e3a6`, `libgui-wayland` `6a0029d`
+**Revisions (last verified):** `serenity-desktop-environment` `8f788d7`, `libgui-wayland` `cf32b35`
+
+> Scope note: the strict `--scope sde` gate covers the checked SDE files listed
+> below and the lifetime gate covers LibWM, LibGUI and the WindowServer build.
+> Most compositor policy remains in `src/unchecked/` at the raw Wayland/C
+> boundary; the exact checked-file list is emitted into `build/safecc-report.txt`
+> by every run.
 
 ## Scope
 
@@ -142,14 +148,18 @@ the explicit unchecked layer.
 
 ### Migration result
 
-The unchecked migration is complete:
+The boundary migration is complete; the checked-layer expansion is ongoing:
 
 - `libgui-wayland/src/unchecked/` contains the entire Wayland client, portal
   connections, menu controller, settings, environment and LibWM entry; the
   checked `src/` tree is empty of unported code.
 - `Services/WindowServer/src/unchecked/` contains the compositor, input,
-  output, shell, chrome, accessibility and config/log platform sources; the
-  checked layer is `ConfigRules.cpp`, `WindowRules.cpp` and `AppletLayout.cpp`.
+  output, shell, chrome, accessibility and config/log platform sources. The
+  strict checked policy layer is `src/ConfigRules.cpp`,
+  `src/shell/WindowRules.cpp`, `src/shell/StartupCommand.cpp`,
+  `src/session/AppletLayout.cpp`, `src/session/SessionPolicy.cpp`, plus the
+  shared `Libraries/LibXDG/Validation.cpp`. `scripts/check-safecc.sh --scope sde`
+  prints this exact list in the report on every run.
 - `scripts/check-safecc.sh --scope sde` (strict) reports **0 function safety
   diagnostics, 0 function allowlist refusals, 0 header safety diagnostics, and
   0 header allowlist refusals** across the checked layer.
@@ -157,8 +167,27 @@ The unchecked migration is complete:
 The checked functions use the Safe-SerenityOS subset: AK owners/views,
 `AK::StringUtils` for number parsing, `KeySymbols` as a trusted boundary
 helper, index walks instead of range-for iterators over views, plain string
-literals instead of `sv`, and no `clamp`/`max`/raw C calls. The rest of the
-SDE stays in `src/unchecked/` until it is ported.
+literals instead of `sv`, and no `clamp`/`max`/raw C calls.
+
+### Remaining-unchecked rationale and roadmap
+
+The raw Wayland/wlroots/C boundary (compositor loop, protocol callbacks, input
+device plumbing, outputs, session-lock lifecycle) and the D-Bus libdbus
+transport stay in `unchecked/` because they own C ABI structs and listener
+pointers that are not expressible in Safe C++ without a wrapper. They are still
+covered by the lifetime gate and `scripts/check-unchecked-boundary.sh`.
+
+Next policy extraction targets (pure functions moved to checked files with
+unit tests, one module at a time):
+
+1. `session/SessionPolicy`: app-id validation and lock-loss decisions (done).
+2. `shell/StartupCommand`: `-s` command splitting (done).
+3. `input/InputPolicy`: idle-inhibit and lock key-forwarding decisions.
+4. `portal` validation/policy helpers: shared in `LibXDG/Validation` (done);
+   extract reply/decision parsing into checked unit-tested modules next.
+5. Sanitizer/fuzz coverage for portal D-Bus parsing and policy decisions:
+   extend the existing fuzz drivers (`wayland-fuzz-test`, `data-device-fuzz-test`,
+   `config-fuzz-test`) and add portal request/policy fuzz cases.
 
 
 ## Findings

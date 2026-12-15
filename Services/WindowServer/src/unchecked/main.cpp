@@ -28,6 +28,7 @@
 #include "SerenityWindow.h"
 #include "SessionLock.h"
 #include "SessionManager.h"
+#include "StartupCommand.h"
 #include "Tablet.h"
 #include "Trace.h"
 #include "VirtualInput.h"
@@ -419,53 +420,39 @@ static void spawn_startup_command(StringView command)
     // started by our Terminal had SIGINT ignored, which is why Ctrl-C did nothing
     // in it, or in any program started from it, whatever the terminal did. Spawning
     // each command as the only job of its own shell leaves the dispositions alone.
-    size_t start = 0;
-    while (start <= command.length()) {
-        size_t end = command.length();
-        for (size_t i = start; i + 3 <= command.length(); ++i) {
-            if (command.substring_view(i, 3) == " & "sv) {
-                end = i;
-                break;
-            }
+    for (auto const& piece : StartupCommand::split(command)) {
+        auto parsed = XDG::split_command_line(piece);
+        if (!parsed.has_value()) {
+            warnln("WindowServer: could not parse startup command '{}'", piece);
+            continue;
         }
-        auto piece = command.substring_view(start, end - start).trim_whitespace();
-        if (!piece.is_empty()) {
-            auto parsed = XDG::split_command_line(piece);
-            if (!parsed.has_value()) {
-                warnln("WindowServer: could not parse startup command '{}'", piece);
-            } else {
-                auto arguments = parsed.release_value();
-                Vector<char*> argv;
-                argv.ensure_capacity(arguments.size() + 1);
-                for (auto& argument : arguments)
-                    argv.unchecked_append(const_cast<char*>(argument.characters()));
-                argv.unchecked_append(nullptr);
+        auto arguments = parsed.release_value();
+        Vector<char*> argv;
+        argv.ensure_capacity(arguments.size() + 1);
+        for (auto& argument : arguments)
+            argv.unchecked_append(const_cast<char*>(argument.characters()));
+        argv.unchecked_append(nullptr);
 
-                pid_t intermediate = fork();
-                if (intermediate < 0) {
-                    warnln("WindowServer: could not fork startup command '{}': {}", piece, strerror(errno));
-                } else if (intermediate == 0) {
-                    pid_t child = fork();
-                    if (child != 0)
-                        _exit(child < 0 ? 127 : 0);
-                    // The compositor may itself have been started as a background
-                    // job (the session supervisor does that), so give the command
-                    // default dispositions: otherwise the ignore would reach the
-                    // application after all.
-                    signal(SIGINT, SIG_DFL);
-                    signal(SIGQUIT, SIG_DFL);
-                    ::execvp(argv[0], argv.data());
-                    _exit(127);
-                } else {
-                    int status = 0;
-                    while (waitpid(intermediate, &status, 0) < 0 && errno == EINTR) {
-                    }
-                }
+        pid_t intermediate = fork();
+        if (intermediate < 0) {
+            warnln("WindowServer: could not fork startup command '{}': {}", piece, strerror(errno));
+        } else if (intermediate == 0) {
+            pid_t child = fork();
+            if (child != 0)
+                _exit(child < 0 ? 127 : 0);
+            // The compositor may itself have been started as a background job
+            // (the session supervisor does that), so give the command default
+            // dispositions: otherwise the ignore would reach the application
+            // after all.
+            signal(SIGINT, SIG_DFL);
+            signal(SIGQUIT, SIG_DFL);
+            ::execvp(argv[0], argv.data());
+            _exit(127);
+        } else {
+            int status = 0;
+            while (waitpid(intermediate, &status, 0) < 0 && errno == EINTR) {
             }
         }
-        if (end >= command.length())
-            break;
-        start = end + 3;
     }
 }
 

@@ -235,6 +235,26 @@ target_include_directories(libwm-applet-layout-test PRIVATE
     "${CMAKE_SOURCE_DIR}/Services/WindowServer/src"
     "${CMAKE_SOURCE_DIR}/Services/WindowServer/src/session")
 
+# The session restore/lock policy (SessionPolicy.h): safe application ids and
+# the fail-closed lock-loss decision.
+add_sde_unit_test(libwm-session-policy-test SOURCE SessionPolicyTest.cpp
+    EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/Services/WindowServer/src/session/SessionPolicy.cpp")
+target_include_directories(libwm-session-policy-test PRIVATE
+    "${CMAKE_SOURCE_DIR}/Services/WindowServer/src"
+    "${CMAKE_SOURCE_DIR}/Services/WindowServer/src/session")
+
+# The compositor's startup-command splitter (StartupCommand.h).
+add_sde_unit_test(libwm-startup-command-test SOURCE StartupCommandTest.cpp
+    EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/Services/WindowServer/src/shell/StartupCommand.cpp")
+target_include_directories(libwm-startup-command-test PRIVATE
+    "${CMAKE_SOURCE_DIR}/Services/WindowServer/src"
+    "${CMAKE_SOURCE_DIR}/Services/WindowServer/src/shell")
+
+# Shared portal/compositor validation rules (XDG::valid_app_id and friends).
+add_sde_unit_test(libwm-xdg-validation-test SOURCE XdgValidationTest.cpp
+    EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/Libraries/LibXDG/Validation.cpp")
+target_include_directories(libwm-xdg-validation-test PRIVATE "${CMAKE_SOURCE_DIR}/Libraries")
+
 # WifiApplet's NetworkManager client (NetworkManagerClient.h), against
 # Tools/mock-networkmanager on a private bus: actions, a slow, stuck, busy or
 # restarting NetworkManager, a bus that drops or is late, and that the applet's

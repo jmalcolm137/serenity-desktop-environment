@@ -102,10 +102,33 @@ def is_sde_libgui(path, libgui_root):
     return path.startswith(libgui_root + "/src/")
 
 
+# Pure, shared validation/policy modules outside WindowServer that are also part
+# of the strict checked SDE layer.
+CHECKED_SDE_SHARED = {
+    "Libraries/LibXDG/Validation.cpp",
+}
+
+
 def is_target_sde(path, sde_root):
     if "/src/unchecked/" in path:
         return False
+    if path.startswith(sde_root + "/") and os.path.relpath(path, sde_root) in CHECKED_SDE_SHARED:
+        return True
     return path.startswith(sde_root + "/Services/WindowServer/")
+
+
+def checked_file_label(path, libgui_root, sde_root):
+    if path.startswith(libgui_root + "/"):
+        return "libgui-wayland/" + os.path.relpath(path, libgui_root)
+    if path.startswith(sde_root + "/"):
+        return "serenity-desktop-environment/" + os.path.relpath(path, sde_root)
+    return path
+
+
+def append_checked_files(report, jobs, libgui_root, sde_root):
+    report.append(f"safecc: checked files ({len(jobs)}):")
+    for label in sorted(checked_file_label(job["file"], libgui_root, sde_root) for job in jobs):
+        report.append(f"safecc:   {label}")
 
 
 def trusted_include(path, libgui_root, sde_root="", safe_cxx=False):
@@ -234,10 +257,20 @@ def main():
     baseline = load_baseline(baseline_path)
 
     if options.scope == "sde":
-        jobs = collect(options.libgui_db, is_sde_libgui, options.libgui_root)
-        jobs += collect(options.sde_db, is_target_sde, options.sde_root)
+        collected = collect(options.libgui_db, is_sde_libgui, options.libgui_root)
+        collected += collect(options.sde_db, is_target_sde, options.sde_root)
     else:
-        jobs = collect(options.libgui_db, is_target_libgui, options.libgui_root)
+        collected = collect(options.libgui_db, is_target_libgui, options.libgui_root)
+    # A source compiled for both the compositor and a unit test appears twice in
+    # the compile databases; check each translation unit once.
+    jobs = []
+    seen_files = set()
+    for job in collected:
+        real = os.path.realpath(job["file"])
+        if real in seen_files:
+            continue
+        seen_files.add(real)
+        jobs.append(job)
     if options.only:
         jobs = [job for job in jobs if options.only in job["file"]]
     if not jobs:
@@ -324,6 +357,7 @@ def main():
                 report.append(f"checked header: {path}:{line}: {kind}: {message}")
         for path, returncode, output in failures:
             report.append(f"{path}: checker failed with exit {returncode}\n{output}")
+        append_checked_files(report, jobs, options.libgui_root, options.sde_root)
 
         text = "\n".join(report) + "\n"
         if options.verbose or main_safety or main_policy or header_safety or header_policy or failures:
@@ -343,6 +377,7 @@ def main():
 
     for path, returncode, output in failures:
         report.append(f"{path}: checker failed with exit {returncode}\n{output}")
+    append_checked_files(report, jobs, options.libgui_root, options.sde_root)
 
     text = "\n".join(report) + "\n"
     if options.verbose or findings or failures:

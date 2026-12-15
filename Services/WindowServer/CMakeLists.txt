@@ -192,6 +192,7 @@ add_executable(WindowServer
     src/unchecked/shell/SerenityWindow.cpp
     src/unchecked/shell/WindowManager.cpp
     src/shell/WindowRules.cpp
+    src/shell/StartupCommand.cpp
     src/unchecked/shell/XWayland.cpp
     src/unchecked/shell/XdgShell.cpp
     src/unchecked/shell/XdgToplevelDrag.cpp
@@ -210,6 +211,7 @@ add_executable(WindowServer
     src/unchecked/output/OutputManagement.cpp
     # Session lifecycle, lock, idle and taskbar applets.
     src/session/AppletLayout.cpp
+    src/session/SessionPolicy.cpp
     src/unchecked/session/AppletManager.cpp
     src/unchecked/session/Idle.cpp
     src/unchecked/session/SessionLock.cpp
@@ -234,6 +236,7 @@ target_include_directories(WindowServer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/output"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/session"
     "${CMAKE_SOURCE_DIR}/Tools"
+    "${SDE_WLROOTS_SRC}/patched-include"
     ${WLROOTS_INCLUDE_DIRS}
     ${WAYLAND_SERVER_INCLUDE_DIRS}
     ${XKBCOMMON_INCLUDE_DIRS}
