@@ -14,6 +14,8 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
+# shellcheck source=scripts/lib/sde-paths.sh
+. "$SDE_ROOT/scripts/lib/sde-paths.sh"
 SERENITY="${SERENITY:-$LIBGUI_WAYLAND_ROOT/serenity}"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
 COMP="$SDE_ROOT/build/WindowServer/WindowServer"
@@ -27,7 +29,9 @@ rm -f "$XDG_RUNTIME_DIR/$SESSION_DISPLAY"
 # Drop the previous session's Xwayland DISPLAY so the session services wait for
 # the fresh one (the compositor writes it on startup). Otherwise LaunchServer-
 # spawned X11 apps would use a stale/host DISPLAY.
-rm -f "${SDE_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/sde}/xwayland-display"
+SDE_STATE_DIR="$(sde_paths_state_dir)"
+export SDE_STATE_DIR
+rm -f "$SDE_STATE_DIR/xwayland-display"
 
 # Seed the SerenityOS skeleton user config (Browser filters, etc.).
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}" \

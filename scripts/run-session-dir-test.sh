@@ -96,6 +96,58 @@ else
     exit 1
 fi
 
+echo "=== session path helpers follow the XDG/SDE precedence ==="
+. "$SDE_ROOT/scripts/lib/sde-paths.sh"
+check_state() {
+    local label="$1" expected="$2"
+    shift 2
+    local actual
+    actual="$(env -u SDE_STATE_DIR -u XDG_CONFIG_HOME -u HOME "$@" bash -c '. "$1"; sde_paths_state_dir' _ "$SDE_ROOT/scripts/lib/sde-paths.sh")"
+    if [[ "$actual" == "$expected" ]]; then
+        echo "  ok: $label -> $actual"
+    else
+        echo "  FAIL: $label -> '$actual' (expected '$expected')"
+        exit 1
+    fi
+}
+check_state "SDE_STATE_DIR overrides" "$RUNTIME/explicit" SDE_STATE_DIR="$RUNTIME/explicit" XDG_CONFIG_HOME="$RUNTIME/cfg" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+check_state "XDG_CONFIG_HOME fallback" "$RUNTIME/cfg/sde" XDG_CONFIG_HOME="$RUNTIME/cfg" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+mkdir -p "$RUNTIME/home"
+check_state "HOME fallback" "$RUNTIME/home/.config/sde" HOME="$RUNTIME/home" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+check_state "runtime fallback without HOME/config" "$XDG_RUNTIME_DIR/sde-state" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+
+cat > "$RUNTIME/stub-paths" <<'EOF'
+#!/bin/sh
+env | grep -E '^(SDE_STATE_DIR|XDG_RUNTIME_DIR|LIBWM_SESSION_DIR|LIBWM_APP_BIN_DIR)=' | sort > "$SDE_TEST_DUMP"
+sleep 0.2
+EOF
+chmod +x "$RUNTIME/stub-paths"
+env -u SDE_STATE_DIR -u LIBWM_SESSION_DIR \
+    XDG_CONFIG_HOME="$RUNTIME/cfg" XDG_RUNTIME_DIR="$RUNTIME/run" \
+    SDE_TEST_DUMP="$RUNTIME/paths.dump" \
+    SDE_SESSION_COMPOSITOR="$RUNTIME/stub-paths" \
+    SDE_SESSION_AUTOSTART=0 SDE_SESSION_RESTORE=0 \
+    SDE_SESSION_MAX_RESTARTS=0 SDE_SESSION_RESTART_DELAY=0 \
+    SDE_SERVICE_BIN_DIR="$RUNTIME/services" \
+    SDE_SESSION_SLEEP_BIN="$RUNTIME/no-sleep" SDE_SESSION_IDLE_SECONDS=0 SDE_KEYRING=0 \
+    LIBWM_SESSION_BIN_DIR="$RUNTIME/sbin-paths" \
+    timeout 15 "$SDE_ROOT/scripts/sde-session.sh" > "$RUNTIME/session-paths.log" 2>&1 || true
+paths_dump="$(cat "$RUNTIME/paths.dump" 2>/dev/null || true)"
+for expected in \
+    "SDE_STATE_DIR=$RUNTIME/cfg/sde" \
+    "XDG_RUNTIME_DIR=$RUNTIME/run" \
+    "LIBWM_SESSION_DIR=$RUNTIME/run/sde-session" \
+    "LIBWM_APP_BIN_DIR=$RUNTIME/run/sde-app-bin"; do
+    if grep -qxF "$expected" <<<"$paths_dump"; then
+        echo "  ok: supervisor exports $expected"
+    else
+        echo "  FAIL: missing '$expected' in session environment:"
+        echo "$paths_dump"
+        tail -20 "$RUNTIME/session-paths.log"
+        exit 1
+    fi
+done
+
 echo "=== sde-session.sh uses private temporary dirs when the XDG vars are unset ==="
 mkdir -p "$RUNTIME/tmp"
 chmod 700 "$RUNTIME/tmp"
@@ -116,6 +168,63 @@ else
     echo "  FAIL: fallback session dir is '$fallback_dump'"
     tail -20 "$RUNTIME/session-fallback.log"
     exit 1
+fi
+
+echo "=== start-sde-session cleans up services on a nonzero supervisor exit ==="
+mkdir -p "$RUNTIME/startup" "$RUNTIME/start-run" "$RUNTIME/start-state" "$RUNTIME/start-home"
+cat > "$RUNTIME/startup/fake-service" <<EOF
+#!/bin/sh
+echo \$\$ > "$RUNTIME/startup/service.pid"
+trap 'exit 0' TERM INT
+while :; do sleep 1; done
+EOF
+cat > "$RUNTIME/startup/fake-comp" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$RUNTIME/startup/fake-service" "$RUNTIME/startup/fake-comp"
+set +e
+env -u SDE_BACKENDS -u SDE_ALLOW_NO_DRM \
+    HOME="$RUNTIME/start-home" XDG_CONFIG_HOME="$RUNTIME/start-home/.config" \
+    XDG_RUNTIME_DIR="$RUNTIME/start-run" SDE_STATE_DIR="$RUNTIME/start-state" \
+    SDE_COMPOSITOR_BIN="$RUNTIME/startup/fake-comp" \
+    SDE_BACKENDS=headless WLR_BACKENDS=headless \
+    SDE_LAUNCH_SERVER_BIN="$RUNTIME/startup/fake-service" \
+    SDE_IMAGE_DECODER_BIN="$RUNTIME/startup/none" \
+    SDE_PORTAL_BACKEND_BIN="$RUNTIME/startup/none" \
+    SDE_SETTINGS_PORTAL_BIN="$RUNTIME/startup/none" \
+    SDE_NOTIFICATIONS_BIN="$RUNTIME/startup/none" \
+    SDE_POLKIT_AGENT="$RUNTIME/startup/none" \
+    SDE_AUTH_DIALOG="$RUNTIME/startup/none" \
+    SDE_SESSION_AUTOSTART=0 SDE_SESSION_RESTORE=0 \
+    SDE_SESSION_MAX_RESTARTS=0 SDE_SESSION_RESTART_DELAY=0 \
+    SDE_SESSION_SLEEP_BIN="$RUNTIME/no-sleep" SDE_SESSION_IDLE_SECONDS=0 SDE_KEYRING=0 \
+    SDE_SESSION_SHELL="/bin/true" SDE_SESSION_LOG="$RUNTIME/startup/start.log" \
+    timeout 20 "$SDE_ROOT/scripts/start-sde-session.sh" > "$RUNTIME/startup/out.log" 2>&1
+start_status=$?
+set -e
+if [[ "$start_status" -ne 0 ]]; then
+    echo "  ok: start-sde-session propagated the supervisor's nonzero status ($start_status)"
+else
+    echo "  FAIL: start-sde-session returned 0 after a failing supervisor"
+    exit 1
+fi
+service_pid="$(cat "$RUNTIME/startup/service.pid" 2>/dev/null || true)"
+if [[ -z "$service_pid" ]]; then
+    echo "  FAIL: the stub service never started"
+    tail -30 "$RUNTIME/startup/start.log" 2>/dev/null || true
+    exit 1
+fi
+for _ in $(seq 1 40); do
+    kill -0 "$service_pid" 2>/dev/null || break
+    sleep 0.05
+done
+if kill -0 "$service_pid" 2>/dev/null; then
+    echo "  FAIL: launch service $service_pid survived a failing supervisor"
+    kill -KILL "$service_pid" 2>/dev/null || true
+    exit 1
+else
+    echo "  ok: start-sde-session cleaned up the launch service on exit"
 fi
 
 echo "==> session-dir test PASSED"

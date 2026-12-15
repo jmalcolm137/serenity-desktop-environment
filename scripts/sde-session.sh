@@ -49,6 +49,8 @@ set -u
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
+# shellcheck source=scripts/lib/sde-paths.sh
+. "$SDE_ROOT/scripts/lib/sde-paths.sh"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
 
 FALLBACK_RUNTIME=""
@@ -69,8 +71,9 @@ if [[ -z "${SDE_STATE_DIR:-}" && -z "${XDG_CONFIG_HOME:-}" && -z "${HOME:-}" ]];
     }
     chmod 0700 "$FALLBACK_STATE"
     SDE_STATE_DIR="$FALLBACK_STATE"
-    export SDE_STATE_DIR
 fi
+SDE_STATE_DIR="$(sde_paths_state_dir)"
+export SDE_STATE_DIR
 cleanup_session_runtime() {
     [[ -n "$FALLBACK_RUNTIME" ]] && rm -rf "$FALLBACK_RUNTIME"
     [[ -n "$FALLBACK_STATE" ]] && rm -rf "$FALLBACK_STATE"
@@ -80,7 +83,7 @@ cleanup_session_runtime() {
 # Default the session IPC directory to the user's private runtime directory
 # when the caller (e.g. the installed sde-session launcher) did not export it.
 if [[ -z "${LIBWM_SESSION_DIR:-}" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
-    LIBWM_SESSION_DIR="$XDG_RUNTIME_DIR/sde-session"
+    LIBWM_SESSION_DIR="$(sde_paths_session_dir "$XDG_RUNTIME_DIR")"
 fi
 if [[ -n "${LIBWM_SESSION_DIR:-}" ]]; then
     if [[ -L "$LIBWM_SESSION_DIR" ]] || { [[ -e "$LIBWM_SESSION_DIR" ]] && [[ ! -d "$LIBWM_SESSION_DIR" ]]; }; then
@@ -97,11 +100,7 @@ fi
 # docs/14-r4.4-config.md §1). Precedence is environment > file > built-in default,
 # so tests and embedding can force a value without touching the file.
 session_state_dir() {
-    if [ -n "${SDE_STATE_DIR:-}" ]; then printf '%s' "$SDE_STATE_DIR"
-    elif [ -n "${XDG_CONFIG_HOME:-}" ]; then printf '%s/sde' "$XDG_CONFIG_HOME"
-    elif [ -n "${HOME:-}" ]; then printf '%s/.config/sde' "$HOME"
-    else printf '%s' "$XDG_RUNTIME_DIR/sde-state"
-    fi
+    sde_paths_state_dir
 }
 
 # XDG data: generate .desktop entries for the Serenity apps so the Taskbar's XDG
@@ -604,25 +603,7 @@ session_service_binary() {
         printf '%s' "$SDE_SERVICE_BIN_DIR/$service"
     fi
 }
-missing_services=0
-for service in "${SESSION_SERVICES[@]}"; do
-    [ -n "$(session_service_binary "$service")" ] || missing_services=1
-done
-if [ "$missing_services" = "1" ]; then
-    echo "SDE session: building the session services (${SESSION_SERVICES[*]})"
-    "$SDE_ROOT/scripts/build-services.sh" >/dev/null 2>&1 \
-        || echo "note: session services not built; WebView apps and notifications may fail" >&2
-fi
-
-# The Taskbar is the SDE shell. The SDE's Lagom patch adds its build target
-# (libgui-wayland no longer knows about it), so build it through the SDE's build.
-if [ ! -x "$BUILD/bin/Taskbar" ]; then
-    echo "SDE session: building the Taskbar"
-    "$SDE_ROOT/scripts/build-taskbar.sh" >/dev/null 2>&1 \
-        || echo "note: the Taskbar was not built; the session will have no panel" >&2
-fi
-
-APP_BIN="${SDE_SESSION_APP_BIN_DIR:-$XDG_RUNTIME_DIR/sde-app-bin$SEAT_SUFFIX}"
+APP_BIN="${SDE_SESSION_APP_BIN_DIR:-$(sde_paths_app_bin_dir "$XDG_RUNTIME_DIR" "$SEAT_SUFFIX")}"
 if [[ -L "$APP_BIN" ]] || { [[ -e "$APP_BIN" ]] && [[ ! -d "$APP_BIN" ]]; }; then
     echo "SDE session: error: app bin dir '$APP_BIN' is not a private directory" >&2
     exit 1

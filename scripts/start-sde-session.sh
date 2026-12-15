@@ -16,17 +16,22 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
+# shellcheck source=scripts/lib/sde-paths.sh
+. "$SDE_ROOT/scripts/lib/sde-paths.sh"
 SERENITY="${SERENITY:-$LIBGUI_WAYLAND_ROOT/serenity}"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
 COMP="${SDE_COMPOSITOR_BIN:-$SDE_ROOT/build/WindowServer/WindowServer}"
 
 : "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR must be set (log in to a proper session)}"
 
-# Session IPC sockets live in the user's private runtime directory, never in a
-# shared /tmp/session path. Export the override before any service starts so
-# every client and the LaunchServer agree on the same directory.
+# Resolve and export every session directory before any service starts: the
+# supervisor, compositor, portals and LaunchServer must agree on the same state
+# and IPC locations.
+SDE_STATE_DIR="$(sde_paths_state_dir)"
+export SDE_STATE_DIR
+mkdir -p "$SDE_STATE_DIR"
 if [[ -z "${LIBWM_SESSION_DIR:-}" ]]; then
-    LIBWM_SESSION_DIR="$XDG_RUNTIME_DIR/sde-session"
+    LIBWM_SESSION_DIR="$(sde_paths_session_dir "$XDG_RUNTIME_DIR")"
 fi
 if [[ -L "$LIBWM_SESSION_DIR" ]] || { [[ -e "$LIBWM_SESSION_DIR" ]] && [[ ! -d "$LIBWM_SESSION_DIR" ]]; }; then
     echo "error: LIBWM_SESSION_DIR '$LIBWM_SESSION_DIR' is not a private directory" >&2
@@ -34,11 +39,63 @@ if [[ -L "$LIBWM_SESSION_DIR" ]] || { [[ -e "$LIBWM_SESSION_DIR" ]] && [[ ! -d "
 fi
 mkdir -p "$LIBWM_SESSION_DIR"
 chmod 0700 "$LIBWM_SESSION_DIR"
-if [[ "$(stat -c '%u' "$LIBWM_SESSION_DIR" 2>/dev/null || true)" != "$(id -u)" ]]; then
+session_owner="$(stat -c '%u' "$LIBWM_SESSION_DIR" 2>/dev/null || stat -f '%u' "$LIBWM_SESSION_DIR" 2>/dev/null || true)"
+if [[ "$session_owner" != "$(id -u)" ]]; then
     echo "error: LIBWM_SESSION_DIR '$LIBWM_SESSION_DIR' is not owned by the current user" >&2
     exit 1
 fi
 export LIBWM_SESSION_DIR
+
+LOG_ROTATOR_PID=""
+SUPERVISOR_PID=""
+LAUNCH_SERVER_PID=""
+IMAGE_DECODER_PID=""
+PORTAL_PID=""
+NOTIFICATIONS_PID=""
+POLKIT_AGENT_PID=""
+stopping=0
+
+stop_pids() {
+    local pid alive
+    for pid in "$@"; do
+        [ -n "$pid" ] || continue
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for pid in "$@"; do
+        [ -n "$pid" ] || continue
+        alive=1
+        for _ in $(seq 1 20); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+                alive=0
+                break
+            fi
+            sleep 0.05
+        done
+        if [ "$alive" -eq 1 ]; then
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+    done
+    for pid in "$@"; do
+        [ -n "$pid" ] && wait "$pid" 2>/dev/null || true
+    done
+    return 0
+}
+
+cleanup() {
+    trap - EXIT INT TERM
+    stop_pids "$LOG_ROTATOR_PID" "$SUPERVISOR_PID" "$LAUNCH_SERVER_PID" "$IMAGE_DECODER_PID" "$PORTAL_PID" "$NOTIFICATIONS_PID" "$POLKIT_AGENT_PID"
+}
+trap cleanup EXIT
+
+on_signal() {
+    stopping=1
+    if [ -n "$SUPERVISOR_PID" ]; then
+        kill -TERM "$SUPERVISOR_PID" 2>/dev/null || true
+    else
+        exit 130
+    fi
+}
+trap on_signal INT TERM
 
 # A display manager (SDDM) discards the session's stdout, so when there is no
 # terminal, log to a file. Diagnose a failed login with:
@@ -60,6 +117,7 @@ if [[ ! -t 1 ]]; then
         echo "seat=${XDG_SEAT:-<unset>} vt=${XDG_VTNR:-<unset>} runtime=${XDG_RUNTIME_DIR}"
 
         (
+            trap 'exit 0' TERM INT
             rotate_session_log() {
                 size_kb="$(du -k "$SDE_SESSION_LOG" 2>/dev/null | cut -f1)" || return 0
                 [[ -n "$size_kb" && "$size_kb" -gt "$SDE_SESSION_LOG_MAX_KB" ]] || return 0
@@ -87,6 +145,7 @@ if [[ ! -t 1 ]]; then
                 done
             fi
         ) &
+        LOG_ROTATOR_PID=$!
     fi
 fi
 
@@ -138,44 +197,8 @@ export SDE_WALLPAPER="${SDE_WALLPAPER:-blue-grid.png}"
 export SDE_WALLPAPER_MODE="${SDE_WALLPAPER_MODE:-fill}"
 export LD_LIBRARY_PATH="$BUILD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-# A framework rebuild (libgui-wayland) relinks liblagom-* and changes headers the
-# SDE's own programs compile against. A stale mix is not benign: when LibIPC's
-# ConnectionBase gained a member, an old LaunchServer read m_deferred_invoker at
-# the wrong offset, crashed on its first client disconnect, and the Taskbar --
-# whose LibDesktop connection exits the app when the server goes away -- vanished
-# from the panel. Rebuild the SDE's programs when the framework is newer, so a
-# login after a framework-only rebuild cannot start a mismatched session.
-framework_is_newer_than_sde() {
-    local binary library
-    for binary in \
-        "$COMP" \
-        "$BUILD/bin/Taskbar" \
-        "$BUILD/bin/Terminal" \
-        "$BUILD/bin/FileManager" \
-        "$BUILD/bin/DisplaySettings" \
-        "$SDE_ROOT/build/LaunchServer/LaunchServer" \
-        "$SDE_ROOT/build/ImageDecoder/ImageDecoder" \
-        "$SDE_ROOT/build/AudioServer/AudioServer" \
-        "$SDE_ROOT/build/Applets/Audio" \
-        "$SDE_ROOT/build/BatteryApplet/BatteryApplet" \
-        "$SDE_ROOT/build/WifiApplet/WifiApplet"; do
-        [ -x "$binary" ] || continue
-        # Only the framework libraries this program actually links matter: a
-        # relinked LibVT does not make the compositor stale. ldd resolves the
-        # soname symlinks to the real files ninja relinks.
-        while IFS= read -r library; do
-            [ -e "$library" ] && [ "$library" -nt "$binary" ] && return 0
-        done < <(ldd "$binary" 2>/dev/null | awk '$2 == "=>" && $3 ~ /\/lib(lagom-|windowserver|wm)/ { print $3 }')
-    done
-    return 1
-}
-
-if [[ -x "$SDE_ROOT/scripts/build-target.sh" ]] && framework_is_newer_than_sde; then
-    echo "SDE: the framework is newer than the session's programs; rebuilding them"
-    if ! "$SDE_ROOT/scripts/build-target.sh"; then
-        echo "SDE: warning: the rebuild failed; continuing with the existing programs" >&2
-    fi
-fi
+# The framework and the SDE binaries are built explicitly (scripts/build-*.sh /
+# scripts/build-target.sh); the session entry never compiles code at login.
 
 # The applications run from this build's bin directory; the session LaunchServer
 # (below) is not built next to them, so point it there. See
@@ -232,8 +255,7 @@ if [[ ! -x "$BATTERY_APPLET" && -x "$LIBWM_APP_BIN_DIR/BatteryApplet" ]]; then
     BATTERY_APPLET="$LIBWM_APP_BIN_DIR/BatteryApplet"
 fi
 if [[ ! -x "$BATTERY_APPLET" ]]; then
-    "$SDE_ROOT/scripts/build-battery-applet.sh" >/dev/null 2>&1 \
-        || echo "note: BatteryApplet not built; skipping the battery applet" >&2
+    echo "note: BatteryApplet not built; skipping the battery applet" >&2
 fi
 
 # The Wi-Fi applet (a LibGUI app that fronts NetworkManager; docs/19).
@@ -242,18 +264,13 @@ if [[ ! -x "$WIFI_APPLET" && -x "$LIBWM_APP_BIN_DIR/WifiApplet" ]]; then
     WIFI_APPLET="$LIBWM_APP_BIN_DIR/WifiApplet"
 fi
 if [[ ! -x "$WIFI_APPLET" ]]; then
-    "$SDE_ROOT/scripts/build-wifi-applet.sh" >/dev/null 2>&1 \
-        || echo "note: WifiApplet not built; skipping the Wi-Fi applet" >&2
+    echo "note: WifiApplet not built; skipping the Wi-Fi applet" >&2
 fi
 
 # The SerenityOS taskbar applets (WorkspacePicker, ResourceGraph, Network, ...)
-# are SDE's; build them on demand so a fresh checkout gets them too. An installed
-# tree sets SDE_APPLET_DIR (the flattened bin directory).
+# are built explicitly. An installed tree sets SDE_APPLET_DIR (the flattened bin
+# directory).
 APPLET_DIR="${SDE_APPLET_DIR:-$SDE_ROOT/build/Applets}"
-if [[ ! -x "$APPLET_DIR/WorkspacePicker" ]]; then
-    "$SDE_ROOT/scripts/build-applets.sh" >/dev/null 2>&1 \
-        || echo "note: applets not built; skipping them" >&2
-fi
 # shellcheck source=scripts/sde-applets.sh
 . "$SDE_ROOT/scripts/sde-applets.sh"
 APPLET_CMDS="$(sde_applet_host_command "$SDE_ROOT" "$APPLET_SUPERVISOR" "$BATTERY_APPLET" "$WIFI_APPLET")"
@@ -306,7 +323,7 @@ SERVICE_SUPERVISOR="$SDE_ROOT/scripts/sde-service-supervisor.sh"
 # Drop the previous session's Xwayland DISPLAY so the LaunchServer waits for the
 # fresh one the compositor writes on startup (else it would use a stale or host
 # DISPLAY for the X11 apps it spawns).
-rm -f "${SDE_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/sde}/xwayland-display"
+rm -f "$SDE_STATE_DIR/xwayland-display"
 if [[ -x "$LAUNCH_SERVER" ]]; then
     # Long-running session services are supervised (R6/N4): a crash is restarted
     # with a bounded backoff instead of staying dead for the rest of the session.
@@ -381,10 +398,6 @@ if [[ -x "$POLKIT_AGENT" && -x "$AUTH_DIALOG" ]]; then
 fi
 
 echo "SDE: starting WindowServer (${SDE_BACKENDS:-drm,libinput}) on $XDG_RUNTIME_DIR"
-# Build the portable session tools (sde-idle) if needed.
-if [ ! -x "${SDE_SESSION_IDLE_BIN:-$SDE_ROOT/build/tools/sde-idle}" ]; then
-    "$SDE_ROOT/scripts/build-tools.sh" >/dev/null
-fi
 # The session supervisor (R4.2) starts/restarts the compositor, runs XDG
 # Autostart, owns the session environment, and arms idle-to-lock.
 export SDE_SESSION_COMPOSITOR="$COMP -n $SESSION_DISPLAY -s \"$STARTUP\""
@@ -397,30 +410,12 @@ export SDE_SESSION_COMPOSITOR_SAFE="$COMP -n $SESSION_DISPLAY -s \"$SAFE_STARTUP
 # forwards the signal, and we wait for it to actually exit.
 "$SDE_ROOT/scripts/sde-session.sh" &
 SUPERVISOR_PID=$!
-stopping=0
-# shellcheck disable=SC2064
-trap 'stopping=1; kill -TERM "$SUPERVISOR_PID" 2>/dev/null || true' TERM INT
-wait "$SUPERVISOR_PID"
-status=$?
+status=0
+wait "$SUPERVISOR_PID" || status=$?
 if [[ "$stopping" -eq 1 ]]; then
     wait "$SUPERVISOR_PID" 2>/dev/null || true
     status=0
 fi
-trap - TERM INT
-
-if [[ -n "$LAUNCH_SERVER_PID" ]]; then
-    kill "$LAUNCH_SERVER_PID" 2>/dev/null || true
-fi
-if [[ -n "$IMAGE_DECODER_PID" ]]; then
-    kill "$IMAGE_DECODER_PID" 2>/dev/null || true
-fi
-if [[ -n "$PORTAL_PID" ]]; then
-    kill "$PORTAL_PID" 2>/dev/null || true
-fi
-if [[ -n "$NOTIFICATIONS_PID" ]]; then
-    kill "$NOTIFICATIONS_PID" 2>/dev/null || true
-fi
-if [[ -n "$POLKIT_AGENT_PID" ]]; then
-    kill "$POLKIT_AGENT_PID" 2>/dev/null || true
-fi
+# The EXIT trap stops and reaps the log rotator and every service PID, including
+# on a nonzero supervisor exit (safe mode giving up, etc.).
 exit "$status"
