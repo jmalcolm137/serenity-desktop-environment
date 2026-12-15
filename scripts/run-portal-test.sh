@@ -69,14 +69,28 @@ cat > "$ACCESSDIALOG" <<EOF
 echo \$\$ > "$RUNTIME/accessdialog.pid"
 [[ -f "$RUNTIME/hang-dialog" ]] && exec sleep 30
 [[ -f "$RUNTIME/slow-dialog" ]] && sleep 2
-echo 0
+case "\$(cat "$RUNTIME/access-mode" 2>/dev/null || echo allow)" in
+    allow) echo 0 ;;
+    deny) echo 1 ;;
+    malformed) echo not-a-number ;;
+    diagnostics) printf 'LibWM: diagnostic\n1\n' ;;
+    crash) exit 1 ;;
+    empty) ;;
+    *) echo 0 ;;
+esac
 EOF
 chmod +x "$ACCESSDIALOG"
 
 APPCHOOSER="$RUNTIME/appchooser.sh"
-cat > "$APPCHOOSER" <<'EOF'
+cat > "$APPCHOOSER" <<EOF
 #!/usr/bin/env bash
-echo 1
+case "\$(cat "$RUNTIME/appchooser-mode" 2>/dev/null || echo pick)" in
+    pick) echo 1 ;;
+    cancel) exit 1 ;;
+    malformed) echo bogus ;;
+    out-of-range) echo 99 ;;
+    *) echo 1 ;;
+esac
 EOF
 chmod +x "$APPCHOOSER"
 
@@ -159,6 +173,16 @@ check "Serenity Desktop Environment" "$(prop org.freedesktop.impl.portal.Backgro
 echo "=== AppChooser / ProxyResolver ==="
 check "uint32 0" "$(call org.freedesktop.impl.portal.AppChooser.ChooseApplication /x app "" "['a','b']" "{}")"
 check "'b'" "$(call org.freedesktop.impl.portal.AppChooser.ChooseApplication /x app "" "['a','b']" "{}")"
+for mode in cancel malformed out-of-range; do
+    printf '%s\n' "$mode" > "$RUNTIME/appchooser-mode"
+    result="$(call org.freedesktop.impl.portal.AppChooser.ChooseApplication /x app "" "['a','b']" "{}")"
+    check "uint32 1" "$result"
+    if grep -q "'choice'" <<<"$result"; then
+        echo "  FAIL: AppChooser $mode returned a choice ($result)"
+        fail=1
+    fi
+done
+rm -f "$RUNTIME/appchooser-mode"
 check "[]" "$(call org.freedesktop.impl.portal.ProxyResolver.Lookup http://example.com)"
 
 echo "=== Realtime / PowerProfileMonitor / GameMode / MemoryMonitor ==="
@@ -235,6 +259,19 @@ fi
 
 echo "=== Secret / USB / DynamicLauncher / Access ==="
 check "uint32 0" "$(call org.freedesktop.impl.portal.Access.AccessDialog /h app "" "Allow?" "" "Please allow." "{}")"
+# Fail closed: a denial, malformed output, diagnostics before the result, an
+# empty result or a crashed helper must never turn into "allowed" (0).
+for mode in deny malformed diagnostics crash empty; do
+    printf '%s\n' "$mode" > "$RUNTIME/access-mode"
+    result="$(call org.freedesktop.impl.portal.Access.AccessDialog /h app "" "Allow?" "" "Please allow." "{}")"
+    if grep -q "^uint32 0" <<<"$result"; then
+        echo "  FAIL: AccessDialog $mode returned allowed ($result)"
+        fail=1
+    else
+        echo "  ok: AccessDialog $mode fails closed ($result)"
+    fi
+done
+rm -f "$RUNTIME/access-mode"
 check "uint32 0" "$(call org.freedesktop.impl.portal.Secret.RetrieveSecret /h app "{}")"
 # USB: the backend brokers device access (AcquireDevices). Its policy/prompt
 # behaviour has its own test (run-usb-portal-test.sh); here just check it is

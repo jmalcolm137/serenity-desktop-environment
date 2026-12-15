@@ -835,7 +835,7 @@ struct HelperRequest : public RefCounted<HelperRequest> {
 
 }
 
-void MethodCall::run_helper(Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done)
+void MethodCall::run_helper(Vector<ByteString> arguments, Function<void(HelperResult)> on_done)
 {
     if (!m_service) {
         // Not dispatched by a Service (a test, or a call taken out of band):
@@ -846,7 +846,7 @@ void MethodCall::run_helper(Vector<ByteString> arguments, Function<void(Optional
     m_service->run_helper_for(*this, move(arguments), move(on_done));
 }
 
-void Service::run_helper_for(MethodCall& call, Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done)
+void Service::run_helper_for(MethodCall& call, Vector<ByteString> arguments, Function<void(HelperResult)> on_done)
 {
     // The request handle is the first argument of every impl portal dialog. The
     // caller (xdg-desktop-portal) closes it when the application exits.
@@ -857,13 +857,15 @@ void Service::run_helper_for(MethodCall& call, Vector<ByteString> arguments, Fun
         add_object_path(handle);
 
     request->command = run_command_async(move(arguments),
-        [request, on_done = move(on_done), service = this](Optional<ByteString> output) mutable {
+        [request, on_done = move(on_done), service = this](HelperResult result) mutable {
             request->finished = true;
             if (request->close_handler)
                 service->remove_request_close_handler(request->close_handler);
             if (!request->handle.is_empty())
                 service->remove_object_path(request->handle);
-            on_done(request->cancelled ? Optional<ByteString> {} : output);
+            if (request->cancelled)
+                result.cancelled = true;
+            on_done(move(result));
         });
 
     if (!request->finished && !handle.is_empty()) {

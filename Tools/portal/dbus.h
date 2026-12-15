@@ -29,6 +29,8 @@
 
 #include <dbus/dbus.h>
 
+#include "host.h"
+
 namespace Portal {
 
 // A D-Bus value. It covers the subset the portal interfaces use: the basic
@@ -177,7 +179,7 @@ public:
     // first -- normally because the application that asked went away -- the
     // helper is terminated and `on_done` receives no output. `on_done` must
     // therefore answer "cancelled" on a null result.
-    void run_helper(Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done);
+    void run_helper(Vector<ByteString> arguments, Function<void(HelperResult)> on_done);
 
     // The handler will finish asynchronously (an external helper is running): take
     // the call so it outlives the handler, and reply through the returned handle.
@@ -333,7 +335,7 @@ private:
     void handle_message(DBusMessage*);
     void handle_introspect(MethodCall&);
     void handle_request_close(MethodCall&);
-    void run_helper_for(MethodCall&, Vector<ByteString>, Function<void(Optional<ByteString>)>);
+    void run_helper_for(MethodCall&, Vector<ByteString>, Function<void(HelperResult)>);
 
     Interface* interface_named(StringView name);
     bool owns_path(StringView path) const;

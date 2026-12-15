@@ -264,31 +264,25 @@ Session* session_create(ByteString const& handle)
 
 // --- the permission prompt --------------------------------------------------
 
-// `atoi`-style leading-integer parse, with the original's MAX(0, ...) clamp: a
-// non-numeric (or absent) response means "allow".
-u32 parse_dialog_response(StringView text)
+// Only exact "0" (allow) and "1" (deny) are decisions. Malformed output is not
+// an approval; the caller replies with a non-zero portal response.
+Optional<u32> parse_dialog_response(StringView text)
 {
     text = text.trim_whitespace();
-    size_t index = 0;
-    bool negative = false;
-    if (index < text.length() && (text[index] == '+' || text[index] == '-')) {
-        negative = text[index] == '-';
-        ++index;
-    }
-    u32 value = 0;
-    while (index < text.length() && text[index] >= '0' && text[index] <= '9') {
-        value = value * 10 + static_cast<u32>(text[index] - '0');
-        ++index;
-    }
-    return negative ? 0 : value;
+    if (text == "0"sv)
+        return 0u;
+    if (text == "1"sv)
+        return 1u;
+    return {};
 }
 
 u32 run_access_prompt()
 {
     auto dialog = Core::Environment::get("SDE_PORTAL_ACCESS_DIALOG"sv);
-    // No prompt configured; the compositor's SDE_INPUT_CAPTURE gate is the boundary.
+    // No prompt configured: fail closed. The compositor's SDE_INPUT_CAPTURE gate
+    // limits exposure, but it is not a substitute for the user's consent.
     if (!dialog.has_value() || dialog->is_empty())
-        return 0;
+        return 2;
 
     Vector<ByteString> arguments {
         "-t"sv,
@@ -301,14 +295,14 @@ u32 run_access_prompt()
 
     auto result = Core::command(dialog->to_byte_string(), arguments, {});
     if (result.is_error())
-        return 1;
+        return 2;
 
     auto const& command_result = result.value();
     if (command_result.exit_code != 0)
         return 1;
 
     StringView text { reinterpret_cast<char const*>(command_result.output.data()), command_result.output.size() };
-    return parse_dialog_response(text);
+    return parse_dialog_response(text).value_or(2);
 }
 
 // --- D-Bus interface --------------------------------------------------------

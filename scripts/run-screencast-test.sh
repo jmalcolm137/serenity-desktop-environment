@@ -77,13 +77,17 @@ cat > "$RUNTIME/chooser.sh" <<EOF
 #!/usr/bin/env bash
 echo run >> "$RUNTIME/chooser.calls"
 [[ -f "$RUNTIME/slow-chooser" ]] && sleep 2
+[[ -f "$RUNTIME/chooser-cancel" ]] && exit 1
+[[ -f "$RUNTIME/chooser-malformed" ]] && { echo bogus; exit 0; }
 echo 1
 EOF
 chmod +x "$RUNTIME/chooser.sh"
 
 # A stub color picker for the Screenshot portal's PickColor: click at (7, 9).
-cat > "$RUNTIME/colorpicker.sh" <<'EOF'
+cat > "$RUNTIME/colorpicker.sh" <<EOF
 #!/usr/bin/env bash
+[[ -f "$RUNTIME/picker-cancel" ]] && exit 1
+[[ -f "$RUNTIME/picker-malformed" ]] && { echo bogus; exit 0; }
 echo "7 9"
 EOF
 chmod +x "$RUNTIME/colorpicker.sh"
@@ -194,6 +198,16 @@ if [ -x "$SDE_ROOT/build/tools/native-app-test" ]; then
 else
     echo "  note: native-app-test not built; skipping the window-source check"
 fi
+
+echo "=== cancelled/malformed source chooser fails closed ==="
+call "$IFACE.CreateSession" /h /org/freedesktop/portal/desktop/session/cancel app "{}" >/dev/null
+touch "$RUNTIME/chooser-cancel"
+check "uint32 1" "$(call "$IFACE.SelectSources" /h /org/freedesktop/portal/desktop/session/cancel app "{'types': <uint32 2>}")"
+rm -f "$RUNTIME/chooser-cancel"
+call "$IFACE.CreateSession" /h /org/freedesktop/portal/desktop/session/badapp "{}" >/dev/null
+touch "$RUNTIME/chooser-malformed"
+check "uint32 1" "$(call "$IFACE.SelectSources" /h /org/freedesktop/portal/desktop/session/badapp app "{'types': <uint32 2>}")"
+rm -f "$RUNTIME/chooser-malformed"
 
 echo "=== restore data (persist_mode) ==="
 # The backend half of the spec: Start returns persist_mode + restore_data, the
@@ -403,6 +417,12 @@ if command -v convert >/dev/null 2>&1; then
         fail=1
     fi
 fi
+touch "$RUNTIME/picker-cancel"
+check "uint32 1" "$(call org.freedesktop.impl.portal.Screenshot.PickColor /h app "" "{}")"
+rm -f "$RUNTIME/picker-cancel"
+touch "$RUNTIME/picker-malformed"
+check "uint32 1" "$(call org.freedesktop.impl.portal.Screenshot.PickColor /h app "" "{}")"
+rm -f "$RUNTIME/picker-malformed"
 
 echo "=== interactive area screenshot ==="
 area="$(call org.freedesktop.impl.portal.Screenshot.Screenshot /h app "" "{'interactive': <true>}")"

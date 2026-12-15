@@ -129,7 +129,7 @@ struct AsyncCommand final : public AsyncCommandHandle {
     }
 
     Core::Process process;
-    Function<void(Optional<ByteString>)> on_done;
+    Function<void(HelperResult)> on_done;
     RefPtr<Core::Notifier> notifier;
     RefPtr<Core::Notifier> reap_notifier;
     RefPtr<Core::Timer> reap_timer;
@@ -138,10 +138,12 @@ struct AsyncCommand final : public AsyncCommandHandle {
     int pid_fd { -1 };
     bool terminated { false };
     bool completed { false };
+    bool pipe_eof { false };
+    bool reap_watcher_armed { false };
 
     // Send the helper SIGTERM and let its pipe hit EOF: the normal completion
-    // path then delivers a null result and reaps it. Don't close the read end
-    // here, so a helper that is mid-write cannot turn the kill into a signal.
+    // path then delivers a cancelled result and reaps it. Don't close the read
+    // end here, so a helper that is mid-write cannot turn the kill into a signal.
     void terminate() override
     {
         // The pid may already have been reaped (and possibly reused) after the
@@ -191,61 +193,100 @@ void drop_command(AsyncCommand* command_pointer)
     }
 }
 
-// waitpid(WNOHANG): reaped (pid), still running (0), or already gone (ECHILD).
-bool try_reap(pid_t pid)
+enum class ReapState {
+    Running,
+    Exited,
+    Unknown,
+};
+
+// waitpid(WNOHANG): still running, exited with status, or already gone/unknown.
+ReapState try_reap(pid_t pid, int& status)
 {
-    int status = 0;
-    pid_t reaped = ::waitpid(pid, &status, WNOHANG);
-    return reaped == pid || (reaped < 0 && errno == ECHILD);
+    for (;;) {
+        pid_t reaped = ::waitpid(pid, &status, WNOHANG);
+        if (reaped == pid)
+            return ReapState::Exited;
+        if (reaped == 0)
+            return ReapState::Running;
+        if (errno == EINTR)
+            continue;
+        return ReapState::Unknown;
+    }
 }
 
-// Reap the finished helper without ever blocking the backend (docs/15 §6.6). Its
-// output has already been delivered and the exit status is unused, so this exists
-// only to avoid a zombie: WNOHANG now, and — in the rare case the pipe hit EOF
-// while the child is still alive — poll it off a short timer until it exits. The
-// command stays pinned in running_commands() until then.
-void reap_then_drop(AsyncCommand& command)
+void try_complete_command(AsyncCommand& command);
+
+void arm_reap_watcher(AsyncCommand& command)
 {
+    if (command.reap_watcher_armed)
+        return;
+    command.reap_watcher_armed = true;
     auto* command_pointer = &command;
     auto pid = command.process.pid();
-
-    if (try_reap(pid)) {
-        // Drop on the next loop turn: our notifier is being dispatched right now,
-        // so destroying it (and the command that owns it) here would be unsafe.
-        Core::deferred_invoke([command_pointer] { drop_command(command_pointer); });
-        return;
-    }
 
 #ifdef SYS_pidfd_open
     // Event-driven child exit notification (zero polling wakeups).
     int pidfd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
     if (pidfd >= 0) {
-        if (try_reap(pid)) {
-            ::close(pidfd);
-            Core::deferred_invoke([command_pointer] { drop_command(command_pointer); });
-            return;
-        }
         command.pid_fd = pidfd;
         command.reap_notifier = Core::Notifier::construct(pidfd, Core::Notifier::Type::Read);
-        command.reap_notifier->on_activation = [command_pointer, pid] {
-            if (!try_reap(pid))
-                return;
+        command.reap_notifier->on_activation = [command_pointer] {
             command_pointer->reap_notifier->close();
-            Core::deferred_invoke([command_pointer] { drop_command(command_pointer); });
+            try_complete_command(*command_pointer);
         };
         return;
     }
 #endif
 
-    command.reap_timer = Core::Timer::create_repeating(50, [command_pointer, pid] {
-        if (!try_reap(pid))
-            return;
-        // Stop the timer before dropping the command that owns it (it is firing
-        // right now), and defer the drop to the next loop turn.
-        command_pointer->reap_timer->stop();
-        Core::deferred_invoke([command_pointer] { drop_command(command_pointer); });
+    command.reap_timer = Core::Timer::create_repeating(20, [command_pointer] {
+        try_complete_command(*command_pointer);
     });
     command.reap_timer->start();
+}
+
+void complete_command(AsyncCommand& command, bool exited_successfully, Optional<ByteString> output)
+{
+    if (command.completed)
+        return;
+    command.completed = true;
+    if (command.reap_notifier)
+        command.reap_notifier->close();
+    if (command.reap_timer)
+        command.reap_timer->stop();
+    if (command.pid_fd >= 0) {
+        ::close(command.pid_fd);
+        command.pid_fd = -1;
+    }
+
+    HelperResult result;
+    result.spawn_failed = false;
+    result.cancelled = command.terminated;
+    result.exited_with_success = exited_successfully;
+    result.output = move(output);
+
+    auto on_done = move(command.on_done);
+    // Defer the drop: a callback can destroy things this command owns or be
+    // running from inside its own notifier dispatch.
+    Core::deferred_invoke([command_pointer = &command] { drop_command(command_pointer); });
+    if (on_done)
+        on_done(move(result));
+}
+
+void try_complete_command(AsyncCommand& command)
+{
+    if (command.completed || !command.pipe_eof)
+        return;
+
+    int status = 0;
+    auto state = try_reap(command.process.pid(), status);
+    if (state == ReapState::Running) {
+        arm_reap_watcher(command);
+        return;
+    }
+
+    bool exited_successfully = state == ReapState::Exited && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    auto output = Optional<ByteString> { command.buffer.string_view().trim_whitespace().to_byte_string() };
+    complete_command(command, exited_successfully, move(output));
 }
 
 void async_command_readable(AsyncCommand& command)
@@ -264,28 +305,26 @@ void async_command_readable(AsyncCommand& command)
         break; // EOF (or a read error): the helper is finishing
     }
 
-    // The output is complete at EOF, so close the pipe/notifier and deliver it now.
+    // The output is complete at EOF. Keep the command alive until the child has
+    // exited so the caller sees the real exit status, not just stdout.
     if (command.notifier)
         command.notifier->close();
     if (command.read_fd >= 0) {
         ::close(command.read_fd);
         command.read_fd = -1;
     }
-
-    auto output = Optional<ByteString> { command.buffer.string_view().trim_whitespace().to_byte_string() };
-    command.completed = true;
-    auto on_done = move(command.on_done);
-    on_done(output);
-
-    reap_then_drop(command);
+    command.pipe_eof = true;
+    try_complete_command(command);
 }
 
 }
 
-NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done)
+NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments, Function<void(HelperResult)> on_done)
 {
     if (arguments.is_empty()) {
-        on_done(Optional<ByteString> {});
+        HelperResult result;
+        result.spawn_failed = true;
+        on_done(move(result));
         return finished_command();
     }
 
@@ -302,7 +341,9 @@ NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments
 
     auto pipe = Core::System::pipe2(O_CLOEXEC | O_NONBLOCK);
     if (pipe.is_error()) {
-        on_done(Optional<ByteString> {});
+        HelperResult result;
+        result.spawn_failed = true;
+        on_done(move(result));
         return finished_command();
     }
     int read_fd = pipe.value()[0];
@@ -315,7 +356,9 @@ NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments
     if (process.is_error()) {
         ::close(read_fd);
         dbgln("Portal: failed to spawn '{}': {}", arguments.first(), process.error());
-        on_done(Optional<ByteString> {});
+        HelperResult result;
+        result.spawn_failed = true;
+        on_done(move(result));
         return finished_command();
     }
 

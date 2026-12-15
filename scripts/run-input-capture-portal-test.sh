@@ -56,7 +56,11 @@ ALLOW="$RUNTIME/allow.sh"
 cat > "$ALLOW" <<EOF
 #!/usr/bin/env bash
 echo invoke \$@ >> "$RUNTIME/prompts.log"
-echo 0
+if [[ -f "$RUNTIME/access-mode" ]]; then
+    cat "$RUNTIME/access-mode"
+else
+    echo 0
+fi
 EOF
 chmod +x "$ALLOW"
 
@@ -115,6 +119,15 @@ check "@a{sv} {}" "$(call org.freedesktop.impl.portal.InputCapture.CreateSession
 start="$(call org.freedesktop.impl.portal.InputCapture.Start "$REQ" "$SESH" "org.sde.Test" "" "{'capabilities': <uint32 3>}")"
 check "capabilities" "$start"
 check "uint32 3" "$start"
+
+echo "=== malformed prompt response fails closed ==="
+printf 'not-a-decision\n' > "$RUNTIME/access-mode"
+SESH_BAD="/org/freedesktop/portal/desktop/session/1/badprompt"
+REQ_BAD="/org/freedesktop/portal/desktop/request/1/badprompt"
+call org.freedesktop.impl.portal.InputCapture.CreateSession2 "$SESH_BAD" "org.sde.Test" "{}" >/dev/null
+bad_start="$(call org.freedesktop.impl.portal.InputCapture.Start "$REQ_BAD" "$SESH_BAD" "org.sde.Test" "" "{'capabilities': <uint32 3>}")"
+check "uint32 2" "$bad_start"
+rm -f "$RUNTIME/access-mode"
 
 echo "=== zones ==="
 zones="$(call org.freedesktop.impl.portal.InputCapture.GetZones "$REQ" "$SESH" "org.sde.Test" "{}")"

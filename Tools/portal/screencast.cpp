@@ -83,6 +83,9 @@
 
 namespace {
 
+using Portal::HelperResult;
+
+constexpr u32 response_cancelled = 1;
 constexpr StringView screencast_interface = "org.freedesktop.impl.portal.ScreenCast"sv;
 
 struct toplevel_info {
@@ -1832,14 +1835,16 @@ static Vector<ByteString> source_chooser_arguments(Vector<ByteString> const& lab
     return arguments;
 }
 
-// The index the chooser printed, clamped to the offered range; 0 (entire screen)
-// when it printed nothing or was cancelled (a non-zero exit prints no index).
-static int parse_chosen_index(Optional<ByteString> const& output, size_t label_count)
+// The index the chooser printed, or nullopt when it was cancelled, failed,
+// printed malformed output or named something outside the offered range.
+static Optional<int> parse_chosen_index(HelperResult const& result, size_t label_count)
 {
-    int chosen = output.has_value() ? atoi(output->characters()) : 0;
-    if (chosen < 0 || chosen >= static_cast<int>(label_count))
-        chosen = 0;
-    return chosen;
+    if (!result.succeeded())
+        return {};
+    auto chosen = result.output->to_number<int>();
+    if (!chosen.has_value() || *chosen < 0 || static_cast<size_t>(*chosen) >= label_count)
+        return {};
+    return *chosen;
 }
 
 // Reply to SelectSources. Shared by the synchronous path and the chooser
@@ -2032,12 +2037,16 @@ static void handle_screencast(Portal::MethodCall& call)
             // handle and re-look it up rather than hold the pointer across the gap.
             auto pending = call.take();
             auto label_count = labels.size();
-            call.run_helper(move(chooser_arguments), [pending, session_handle, label_count, windows = move(windows)](Optional<ByteString> output) {
+            call.run_helper(move(chooser_arguments), [pending, session_handle, label_count, windows = move(windows)](HelperResult result) {
+                auto chosen = parse_chosen_index(result, label_count);
+                if (!chosen.has_value()) {
+                    pending->reply_response(response_cancelled, {});
+                    return;
+                }
                 struct session* session = find_session(session_handle);
                 if (session) {
                     // Label 0 is the entire screen; label n is the n-th open window.
-                    int chosen = parse_chosen_index(output, label_count);
-                    session->chosen_toplevel_index = chosen > 0 ? windows[chosen - 1] : -1;
+                    session->chosen_toplevel_index = *chosen > 0 ? windows[*chosen - 1] : -1;
                 }
                 finish_select_sources(session, [pending](u32 response, Portal::Dictionary const& results) {
                     pending->reply_response(response, results);

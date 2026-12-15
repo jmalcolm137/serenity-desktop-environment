@@ -152,6 +152,7 @@ bool feed_fd_to_shell(int fd, ByteString const& command)
 
 // The host helpers live in host.cpp, shared with the other portal modules.
 using Portal::environment;
+using Portal::HelperResult;
 using Portal::run_command;
 using Portal::runtime_dir;
 using Portal::spawn_async;
@@ -396,16 +397,15 @@ void handle_appchooser(Portal::MethodCall& call)
     }
 
     // The chooser is a LibGUI dialog: ask it without blocking the backend
-    // (docs/15 §6.6), then reply from the continuation.
+    // (docs/15 §6.6), then reply from the continuation. A cancelled or failed
+    // chooser must not silently select the first application.
     auto pending = call.take();
-    auto reply_with = [pending, choices = move(choices)](int chosen) {
+    auto reply_with = [pending, choices = move(choices)](Optional<size_t> chosen) {
         size_t count = choices.size();
         u32 response = response_cancelled;
         Portal::Dictionary results;
-        if (count > 0) {
-            if (chosen < 0 || static_cast<size_t>(chosen) >= count)
-                chosen = 0; // default to the first offered application
-            results.append(Portal::Value::Entry { "choice", Portal::Value::make_string(choices[static_cast<size_t>(chosen)].as_string()) });
+        if (chosen.has_value() && *chosen < count) {
+            results.append(Portal::Value::Entry { "choice", Portal::Value::make_string(choices[*chosen].as_string()) });
             response = response_success;
         }
         pending->reply_response(response, results);
@@ -414,12 +414,21 @@ void handle_appchooser(Portal::MethodCall& call)
     auto chooser = environment("SDE_PORTAL_APP_CHOOSER"sv);
     if (count > 0 && chooser.has_value() && !chooser->is_empty()) {
         auto arguments = Vector<ByteString> { chooser.value(), "-t", ByteString { "Choose an Application" }, "-c", joined.to_byte_string() };
-        call.run_helper(move(arguments), [reply_with](Optional<ByteString> output) mutable {
-            reply_with(output.has_value() ? output->to_number<int>().value_or(-1) : -1);
+        call.run_helper(move(arguments), [reply_with](HelperResult result) mutable {
+            if (!result.succeeded()) {
+                reply_with({});
+                return;
+            }
+            auto chosen = result.output->to_number<int>();
+            if (!chosen.has_value() || *chosen < 0) {
+                reply_with({});
+                return;
+            }
+            reply_with(Optional<size_t> { static_cast<size_t>(*chosen) });
         });
         return;
     }
-    reply_with(-1);
+    reply_with({});
 }
 
 // --- Email ------------------------------------------------------------------
@@ -726,8 +735,16 @@ void handle_filechooser(Portal::MethodCall& call)
         pending->reply_response(response, results);
     };
 
-    call.run_helper(move(arguments), [reply_with](Optional<ByteString> output) {
-        reply_with(output.has_value() ? output.value() : ByteString {}, !output.has_value());
+    call.run_helper(move(arguments), [reply_with](HelperResult result) {
+        if (result.spawn_failed) {
+            reply_with({}, true);
+            return;
+        }
+        if (!result.succeeded()) {
+            reply_with({}, false);
+            return;
+        }
+        reply_with(result.output.value(), false);
     });
 }
 
@@ -819,20 +836,27 @@ void handle_screenshot(Portal::MethodCall& call)
                 // The area selector is a LibGUI app the user drags: run it without
                 // blocking the backend (docs/15 §6.6).
                 auto pending = call.take();
-                call.run_helper({ overlay.value(), "-i", path }, [pending, path, runtime](Optional<ByteString> output) {
+                call.run_helper({ overlay.value(), "-i", path }, [pending, path, runtime](HelperResult result) {
                     int x = 0;
                     int y = 0;
                     int w = 0;
                     int h = 0;
                     bool selected = false;
-                    if (output.has_value()) {
-                        auto parts = output->split(' ');
+                    if (result.succeeded()) {
+                        auto const& output = result.output.value();
+                        auto parts = output.split(' ');
                         if (parts.size() == 4) {
-                            x = parts[0].to_number<int>().value_or(0);
-                            y = parts[1].to_number<int>().value_or(0);
-                            w = parts[2].to_number<int>().value_or(0);
-                            h = parts[3].to_number<int>().value_or(0);
-                            selected = w > 0 && h > 0;
+                            auto px = parts[0].to_number<int>();
+                            auto py = parts[1].to_number<int>();
+                            auto pw = parts[2].to_number<int>();
+                            auto ph = parts[3].to_number<int>();
+                            if (px.has_value() && py.has_value() && pw.has_value() && ph.has_value()) {
+                                x = *px;
+                                y = *py;
+                                w = *pw;
+                                h = *ph;
+                                selected = x >= 0 && y >= 0 && w > 0 && h > 0;
+                            }
                         }
                     }
                     Portal::Dictionary results;
@@ -844,7 +868,7 @@ void handle_screenshot(Portal::MethodCall& call)
                             return;
                         }
                     }
-                    // The overlay ran but the user cancelled it (or the crop failed).
+                    // The overlay was cancelled, failed, or the crop failed.
                     pending->reply_response(response_cancelled, results);
                 });
                 return;
@@ -872,21 +896,27 @@ void handle_screenshot(Portal::MethodCall& call)
     // The colour picker is a LibGUI app the user clicks: run it without blocking
     // the backend (docs/15 §6.6).
     auto pending = call.take();
-    call.run_helper({ picker.value(), "-i", path }, [pending, path](Optional<ByteString> output) {
-        int px = -1;
-        int py = -1;
-        if (output.has_value()) {
-            auto parts = output->split(' ');
-            if (parts.size() == 2) {
-                px = parts[0].to_number<int>().value_or(-1);
-                py = parts[1].to_number<int>().value_or(-1);
-            }
-        }
+    call.run_helper({ picker.value(), "-i", path }, [pending, path](HelperResult result) {
         Portal::Dictionary results;
+        if (!result.succeeded()) {
+            pending->reply_response(response_cancelled, results);
+            return;
+        }
+        auto parts = result.output->split(' ');
+        if (parts.size() != 2) {
+            pending->reply_response(response_cancelled, results);
+            return;
+        }
+        auto px = parts[0].to_number<int>();
+        auto py = parts[1].to_number<int>();
+        if (!px.has_value() || !py.has_value() || *px < 0 || *py < 0) {
+            pending->reply_response(response_cancelled, results);
+            return;
+        }
         double r = 0;
         double g = 0;
         double b = 0;
-        if (sample_png_color(path, px, py, r, g, b)) {
+        if (sample_png_color(path, *px, *py, r, g, b)) {
             results.append(Portal::Value::Entry { "color", Portal::Value::make_struct({ Portal::Value::make_double(r), Portal::Value::make_double(g), Portal::Value::make_double(b) }) });
             pending->reply_response(response_success, results);
             return;
@@ -947,17 +977,26 @@ void handle_print(Portal::MethodCall& call)
         }
 
         auto arguments = Vector<ByteString> { dialog.value(), "-t", title.is_empty() ? ByteString { "Print" } : title, "-p", printers };
-        call.run_helper(move(arguments), [reply_with](Optional<ByteString> output) {
+        call.run_helper(move(arguments), [reply_with](HelperResult result) {
             ByteString printer;
             u32 copies = 1;
             u32 response = response_cancelled;
-            if (output.has_value()) {
-                auto tokens = output->split('\t');
+            if (result.succeeded()) {
+                auto tokens = result.output->split('\t');
                 if (!tokens.is_empty() && !tokens[0].is_empty()) {
-                    printer = tokens[0];
-                    if (tokens.size() > 1)
-                        copies = max(1u, tokens[1].to_number<u32>().value_or(1));
-                    response = response_success;
+                    bool copies_valid = true;
+                    if (tokens.size() > 1) {
+                        auto parsed = tokens[1].to_number<u32>();
+                        if (!parsed.has_value()) {
+                            copies_valid = false;
+                        } else {
+                            copies = max(1u, *parsed);
+                        }
+                    }
+                    if (copies_valid) {
+                        printer = tokens[0];
+                        response = response_success;
+                    }
                 }
             }
             reply_with(printer, copies, response);
@@ -1159,10 +1198,21 @@ void handle_access(Portal::MethodCall& call)
     // closes the prompt instead of leaving it -- and its helper process -- open.
     auto pending = call.take();
     call.run_helper({ dialog.value(), "-t", title.is_empty() ? ByteString { "Allow this request?" } : title, "-s", subtitle, "-b", body },
-        [pending](Optional<ByteString> output) {
-            u32 response = response_cancelled;
-            if (output.has_value())
-                response = static_cast<u32>(max(0, output->to_number<int>().value_or(0)));
+        [pending](HelperResult result) {
+            u32 response = response_other_error;
+            if (result.cancelled)
+                response = response_cancelled;
+            else if (result.spawn_failed)
+                response = response_other_error;
+            else if (result.succeeded()) {
+                if (result.output.value() == "0"sv)
+                    response = response_success;
+                else if (result.output.value() == "1"sv)
+                    response = response_cancelled;
+                else
+                    response = response_other_error;
+            } else
+                response = response_cancelled;
             Portal::Dictionary results;
             pending->reply_response(response, results);
         });

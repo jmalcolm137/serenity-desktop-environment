@@ -39,6 +39,8 @@
 
 namespace {
 
+using Portal::HelperResult;
+
 constexpr StringView usb_interface = "org.freedesktop.impl.portal.Usb"sv;
 
 struct RequestedDevice {
@@ -240,8 +242,8 @@ void handle_acquire_devices(Portal::MethodCall& call)
     // The permission prompt is user-interactive: ask it without blocking the
     // backend (docs/15 §6.6), then reply from the continuation.
     auto arguments = Vector<ByteString> { dialog.value(), "-t", ByteString { "Allow USB access?" }, "-s", app_id, "-b", list.to_byte_string() };
-    call.run_helper(move(arguments), [pending, requested = move(requested), app_id, policy](Optional<ByteString> output) {
-        bool granted = output.has_value() && output->to_number<int>().value_or(1) == 0;
+    call.run_helper(move(arguments), [pending, requested = move(requested), app_id, policy](HelperResult result) {
+        bool granted = result.succeeded() && result.output.value() == "0"sv;
         if (granted) {
             for (auto const& device : requested)
                 remember_grant(app_id, device.id, device.writable);

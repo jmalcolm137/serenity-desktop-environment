@@ -38,8 +38,20 @@ ByteString state_file(StringView name);
 // Run a command, optionally capturing its (trimmed) stdout.
 ErrorOr<Optional<ByteString>> run_command(Vector<ByteString> const& arguments, bool capture_stdout);
 
+// The outcome of an asynchronous helper (a dialog or chooser). Callers must
+// require succeeded() before treating stdout as a user decision: a crash, a
+// nonzero exit, a signal or a cancelled request is never an approval.
+struct HelperResult {
+    bool spawn_failed { false };
+    bool cancelled { false };
+    bool exited_with_success { false };
+    Optional<ByteString> output;
+
+    bool succeeded() const { return !spawn_failed && !cancelled && exited_with_success && output.has_value(); }
+};
+
 // A running helper started by run_command_async(). terminate() asks it to exit
-// (SIGTERM); its completion callback still runs once, with no output, so the
+// (SIGTERM); its completion callback still runs once, marked cancelled, so the
 // request it was answering can be replied to.
 class AsyncCommandHandle : public RefCounted<AsyncCommandHandle> {
 public:
@@ -48,10 +60,10 @@ public:
 };
 
 // Run a helper without blocking the event loop, delivering its (trimmed) stdout
-// once it exits. A modal dialog must not stall the backend: while it is open the
-// other portal calls keep being served (docs/15 §6.6). `on_done` runs on the event
-// loop; a null result means the process could not be started (or was terminated).
-NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments, Function<void(Optional<ByteString>)> on_done);
+// and exit status once it exits. A modal dialog must not stall the backend: while
+// it is open the other portal calls keep being served (docs/15 §6.6). `on_done`
+// runs on the event loop exactly once.
+NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments, Function<void(HelperResult)> on_done);
 
 // Start a command without waiting for it (fire and forget). Returns an error only
 // when the process could not be started.
