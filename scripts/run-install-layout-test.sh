@@ -99,7 +99,7 @@ check "the launcher exports the file chooser portal dialog" \
 check "the XDG menu generator is installed" \
     "[[ -x '$PREFIX/share/sde/scripts/generate-desktop-entries.sh' ]]"
 check "the Serenity apps' .desktop entries are installed" \
-    "[[ -f '$PREFIX/share/applications/Calculator.desktop' && -f '$PREFIX/share/applications/2048.desktop' ]]"
+    "[[ -f '$PREFIX/share/applications/serenity-Calculator.desktop' && -f '$PREFIX/share/applications/serenity-2048.desktop' ]]"
 check "the installed launcher puts its data dir on XDG_DATA_DIRS" \
     "grep -qF 'XDG_DATA_DIRS=\"\$prefix/share:' '$LAUNCHER'"
 check "the SDE's default XDG menu is installed" \

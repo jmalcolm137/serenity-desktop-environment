@@ -206,6 +206,8 @@ for script in \
     seed-serenity-home.sh; do
     install -m 0755 "$SDE_ROOT/scripts/$script" "$SCRIPTS/$script"
 done
+install -d "$SCRIPTS/lib"
+install -m 0755 "$SDE_ROOT/scripts/lib/sde-paths.sh" "$SCRIPTS/lib/sde-paths.sh"
 
 # Wrapper so SerenityOS apps launch cleanly from other Linux desktops (KDE,
 # GNOME, XFCE, ...) where SERENITY_RES_ROOT / LD_LIBRARY_PATH are not set.

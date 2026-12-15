@@ -49,7 +49,7 @@ check "resources were installed" "[[ -d '$PREFIX/share/res/themes' ]]"
 check "Serenity manual pages were installed" "[[ -f '$RUNTIME/root/usr/share/man/man1/Applications/Terminal.md' && -f '$RUNTIME/root/usr/share/man/man6/Hearts.md' ]]"
 check "generated headers were installed" "[[ -f '$PREFIX/framework/AK/Debug.h' ]]"
 check "the Serenity source was installed" "[[ -f '$PREFIX/framework/serenity/AK/Debug.h.in' ]]"
-check "the LibWM headers were installed" "[[ -f '$PREFIX/framework/src/LibWM.cpp' ]]"
+check "the LibWM headers were installed" "[[ -f '$PREFIX/framework/src/unchecked/LibWM.cpp' ]]"
 check "the GML compiler was installed" "[[ -x '$PREFIX/framework/bin/GMLCompiler' ]]"
 
 echo "=== building WindowServer against the staged framework ==="

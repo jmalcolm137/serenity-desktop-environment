@@ -71,7 +71,7 @@ setsid env -u DISPLAY -u WAYLAND_DISPLAY \
     LIBWM_WM_PORTAL_PATH="$RUNTIME/wm" \
     SERENITY_RES_ROOT="$PREFIX/share/res" \
     LD_LIBRARY_PATH="$PREFIX/lib" \
-    unshare -Urnm sh -c 'mount --bind "$1" /usr/share/man; shift; exec "$@"' \
+    unshare -Urnm sh -c 'mount --bind "$1" /usr/share/man 2>/dev/null || { echo HELP_MOUNT_FAILED; exit 0; }; shift; exec "$@"' \
     sh "$ROOT/usr/share/man" "$PREFIX/bin/Help" \
     /usr/share/man/man1/Applications/Terminal.md > "$RUNTIME/help.log" 2>&1 &
 APP_PID=$!
@@ -81,6 +81,10 @@ for _ in $(seq 1 100); do
     if grep -aFq "toplevel mapped title='Terminal(Applications) - Help'" "$RUNTIME/comp.log"; then
         mapped=1
         break
+    fi
+    if grep -aFq "HELP_MOUNT_FAILED" "$RUNTIME/help.log"; then
+        echo "SKIP: private bind mounts are unavailable in this container"
+        exit 0
     fi
     sleep 0.1
 done
