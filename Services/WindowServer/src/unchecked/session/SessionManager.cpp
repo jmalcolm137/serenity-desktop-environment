@@ -63,18 +63,35 @@ static ByteString sessions_dir()
         return ByteString::formatted("{}/sessions", dir);
     if (auto const* runtime = getenv("XDG_RUNTIME_DIR"); runtime && *runtime)
         return ByteString::formatted("{}/sde-sessions", runtime);
-    return ByteString("/tmp/sde-sessions");
+    return {};
 }
 
 static ByteString state_path(ByteString const& id)
 {
-    return ByteString::formatted("{}/{}", sessions_dir(), id);
+    auto dir = sessions_dir();
+    if (dir.is_empty())
+        return {};
+    return ByteString::formatted("{}/{}", dir, id);
+}
+
+static bool ensure_private_directory(ByteString const& dir)
+{
+    if (dir.is_empty())
+        return false;
+    (void)::mkdir(dir.characters(), 0700);
+    struct stat status {};
+    if (::lstat(dir.characters(), &status) != 0)
+        return false;
+    if (S_ISLNK(status.st_mode) || !S_ISDIR(status.st_mode) || status.st_uid != getuid())
+        return false;
+    return ::chmod(dir.characters(), 0700) == 0;
 }
 
 static void save_states(Session const& session)
 {
     auto dir = sessions_dir();
-    (void)::mkdir(dir.characters(), 0700); // best effort; EEXIST is fine
+    if (!ensure_private_directory(dir))
+        return;
 
     // Write a temporary file and rename it over the state, so the file on disk is
     // always either the whole previous state or the whole new one. Truncating in place
@@ -82,8 +99,10 @@ static void save_states(Session const& session)
     // write -- and this runs on every geometry change, so a session could be lost to a
     // kill or a crash right after it recorded its windows.
     auto const path = state_path(session.id);
+    if (path.is_empty())
+        return;
     auto const temporary = ByteString::formatted("{}.tmp", path);
-    int fd = ::open(temporary.characters(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    int fd = ::open(temporary.characters(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0)
         return;
     for (auto const& it : session.states) {
@@ -98,7 +117,10 @@ static void save_states(Session const& session)
 
 static void load_states(ByteString const& id, HashMap<ByteString, ToplevelState>& out)
 {
-    int fd = ::open(state_path(id).characters(), O_RDONLY);
+    auto path = state_path(id);
+    if (path.is_empty())
+        return;
+    int fd = ::open(path.characters(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0)
         return;
 
@@ -367,7 +389,7 @@ static ByteString running_apps_path()
         return ByteString::formatted("{}/session-apps", dir);
     if (auto const* runtime = getenv("XDG_RUNTIME_DIR"); runtime && *runtime)
         return ByteString::formatted("{}/sde-session-apps", runtime);
-    return ByteString("/tmp/sde-session-apps");
+    return {};
 }
 
 void update_running_apps(Server& server)
@@ -377,6 +399,9 @@ void update_running_apps(Server& server)
     // always the live set). The session supervisor reads it after a restart and
     // relaunches these applications; the ones that opted into
     // xdg-session-management-v1 then restore their toplevels' geometry.
+    auto path = running_apps_path();
+    if (path.is_empty())
+        return;
     Vector<ByteString> apps;
     for (auto& toplevel : server.toplevels) {
         if (toplevel->mapped == false)
@@ -389,8 +414,7 @@ void update_running_apps(Server& server)
             apps.append(move(id));
     }
 
-    auto path = running_apps_path();
-    int fd = ::open(path.characters(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    int fd = ::open(path.characters(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0)
         return;
     for (auto const& app : apps) {

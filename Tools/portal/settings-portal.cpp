@@ -44,16 +44,12 @@ struct Appearance {
     double accent_b { 0.67 };
 };
 
-ByteString runtime_dir()
-{
-    if (auto value = Core::Environment::get("XDG_RUNTIME_DIR"sv); value.has_value())
-        return value->to_byte_string();
-    return ByteString { "/tmp" };
-}
-
 ByteString broker_path()
 {
-    return ByteString::formatted("{}/sde-theme", runtime_dir());
+    auto runtime = Portal::runtime_dir();
+    if (runtime.is_empty())
+        return {};
+    return ByteString::formatted("{}/sde-theme", runtime);
 }
 
 Optional<ByteString> read_first_line(ByteString const& path)
@@ -95,7 +91,10 @@ Optional<Array<double, 3>> parse_color(StringView value)
 Appearance read_appearance()
 {
     Appearance appearance;
-    auto theme_path = read_first_line(broker_path());
+    auto broker = broker_path();
+    if (broker.is_empty())
+        return appearance;
+    auto theme_path = read_first_line(broker);
     if (!theme_path.has_value())
         return appearance;
 
@@ -204,9 +203,11 @@ ErrorOr<int> serenity_main(Main::Arguments)
         emit_setting_changed(*service);
     };
     auto broker = broker_path();
-    auto watch_result = watcher->add_watch(broker, Core::FileWatcherEvent::Type::ContentModified | Core::FileWatcherEvent::Type::MetadataModified);
-    if (watch_result.is_error())
-        dbgln("sde-settings-portal: theme watch failed for {}: {}", broker, watch_result.error());
+    if (!broker.is_empty()) {
+        auto watch_result = watcher->add_watch(broker, Core::FileWatcherEvent::Type::ContentModified | Core::FileWatcherEvent::Type::MetadataModified);
+        if (watch_result.is_error())
+            dbgln("sde-settings-portal: theme watch failed for {}: {}", broker, watch_result.error());
+    }
 
     dbgln("sde-settings-portal: serving {} on {}", object_path, bus_name);
     return event_loop.exec();

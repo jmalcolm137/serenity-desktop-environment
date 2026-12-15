@@ -27,11 +27,13 @@
 #include <AK/StringBuilder.h>
 #include <AK/StringUtils.h>
 #include <LibCore/ConfigFile.h>
+#include <LibCore/Directory.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
+#include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibGfx/Painter.h>
@@ -42,6 +44,7 @@
 #include <limits.h>
 #include <pwd.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "dbus.h"
@@ -245,7 +248,10 @@ Optional<Array<double, 3>> parse_color(StringView value)
 Appearance read_appearance()
 {
     Appearance appearance;
-    auto broker = ByteString::formatted("{}/sde-theme", runtime_dir());
+    auto runtime = runtime_dir();
+    if (runtime.is_empty())
+        return appearance;
+    auto broker = ByteString::formatted("{}/sde-theme", runtime);
     auto file = Core::File::open(broker, Core::File::OpenMode::Read);
     if (file.is_error())
         return appearance;
@@ -357,8 +363,10 @@ void write_autostart(bool enable)
     else if (auto home = environment("HOME"sv); home.has_value() && !home->is_empty())
         dir = ByteString::formatted("{}/.config/autostart", home.value());
     else
-        dir = ByteString { "/tmp/autostart" };
-    (void)Core::System::mkdir(dir, 0755);
+        return;
+    if (auto created = Core::Directory::create(dir, Core::Directory::CreateDirectories::Yes, 0700); created.is_error())
+        return;
+    (void)::chmod(dir.characters(), 0700);
 
     // The frontend supplies the caller's app id under "xdp-request-id"; the
     // backend keeps a single generic entry since it is not told the app id here.
@@ -367,11 +375,15 @@ void write_autostart(bool enable)
         auto file = Core::File::open(path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate);
         if (file.is_error())
             return;
-        (void)file.value()->write_until_depleted(
-            "[Desktop Entry]\n"
-            "Type=Application\n"
-            "Name=Autostart\n"
-            "X-GNOME-Autostart-enabled=true\n"sv);
+        if (file.value()->write_until_depleted(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Autostart\n"
+                "X-GNOME-Autostart-enabled=true\n"sv)
+                .is_error()) {
+            return;
+        }
+        (void)::chmod(path.characters(), 0600);
     } else {
         (void)Core::System::unlink(path);
     }
@@ -467,11 +479,11 @@ void handle_proxyresolver(Portal::MethodCall& call)
 
 Optional<ByteString> materialize_fd(int fd)
 {
-    ByteString directory;
-    if (auto tmp = environment("TMPDIR"sv); tmp.has_value() && !tmp->is_empty())
-        directory = tmp.value();
-    else
-        directory = ByteString { "/tmp" };
+    auto directory = runtime_dir();
+    if (directory.is_empty()) {
+        ::close(fd);
+        return {};
+    }
 
     auto path = ByteString::formatted("{}/sde-openfile-XXXXXX", directory);
     Array<char, PATH_MAX> buffer;
@@ -481,6 +493,7 @@ Optional<ByteString> materialize_fd(int fd)
         ::close(fd);
         return {};
     }
+    (void)::fchmod(output, 0600);
     lseek(fd, 0, SEEK_SET);
     char chunk[65536];
     ssize_t n;
@@ -496,6 +509,16 @@ Optional<ByteString> materialize_fd(int fd)
     ::close(output);
     ::close(fd);
     return ByteString { buffer.data() };
+}
+
+void schedule_materialized_file_cleanup(ByteString path)
+{
+    static Vector<RefPtr<Core::Timer>> cleanup_timers;
+    auto timer = Core::Timer::create_single_shot(120'000, [path = move(path)] {
+        (void)::unlink(path.characters());
+    });
+    cleanup_timers.append(timer);
+    timer->start();
 }
 
 void handle_openuri(Portal::MethodCall& call)
@@ -517,14 +540,17 @@ void handle_openuri(Portal::MethodCall& call)
     }
 
     ByteString uri;
+    Optional<ByteString> materialized_path;
     if (call.member() == "OpenURI"sv || call.member() == "OpenDirectory"sv) {
         uri = call.string_argument(2);
     } else if (call.member() == "OpenFile"sv) {
         // Materialise the fd and open the resulting file:// URI.
         auto const* fd_argument = call.argument(2);
         if (fd_argument && fd_argument->is(Portal::Value::Type::UnixFd)) {
-            if (auto path = materialize_fd(fd_argument->as_unix_fd()); path.has_value())
+            if (auto path = materialize_fd(fd_argument->as_unix_fd()); path.has_value()) {
+                materialized_path = path.value();
                 uri = filename_to_uri(path.value());
+            }
         }
     } else {
         call.reply_error(Portal::ErrorName::UnknownMethod, "unknown method"sv);
@@ -532,6 +558,8 @@ void handle_openuri(Portal::MethodCall& call)
     }
 
     bool opened = !uri.is_empty() && launch_uri(uri);
+    if (opened && materialized_path.has_value())
+        schedule_materialized_file_cleanup(materialized_path.release_value());
     call.reply_response(opened ? response_success : response_other_error, {});
 }
 
@@ -756,10 +784,20 @@ bool save_png(Gfx::Bitmap const& bitmap, ByteString const& path)
     auto png = Gfx::PNGWriter::encode(bitmap);
     if (png.is_error())
         return false;
-    auto file = Core::File::open(path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate);
-    if (file.is_error())
+    int fd = ::open(path.characters(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0)
         return false;
-    return !file.value()->write_until_depleted(png.value()).is_error();
+    auto const& bytes = png.value();
+    size_t offset = 0;
+    while (offset < bytes.size()) {
+        ssize_t written = ::write(fd, bytes.data() + offset, bytes.size() - offset);
+        if (written <= 0) {
+            ::close(fd);
+            return false;
+        }
+        offset += static_cast<size_t>(written);
+    }
+    return ::close(fd) == 0;
 }
 
 bool sample_png_color(ByteString const& path, int x, int y, double& out_r, double& out_g, double& out_b)
@@ -829,6 +867,10 @@ void handle_screenshot(Portal::MethodCall& call)
     bool const needs_consent = !uses_overlay && !uses_picker;
 
     auto runtime = runtime_dir();
+    if (runtime.is_empty()) {
+        call.reply_response(response_other_error, results);
+        return;
+    }
     auto path = ByteString::formatted("{}/sde-{}-{}.png", runtime, is_pick_color ? "pickcolor"sv : "screenshot"sv, getpid());
 
     if (needs_consent) {
@@ -1091,15 +1133,22 @@ bool write_wallpaper_raw(StringView uri)
         memcpy(raw.data() + sizeof(header) + static_cast<size_t>(y) * pitch, bitmap.scanline_u8(y), static_cast<size_t>(pitch));
 
     auto raw_path = state_file("wallpaper.raw"sv);
+    if (raw_path.is_empty())
+        return false;
     auto file = Core::File::open(raw_path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate);
     if (file.is_error())
         return false;
     if (auto result = file.value()->write_until_depleted(raw); result.is_error())
         return false;
+    (void)::chmod(raw_path.characters(), 0600);
 
     auto mode_path = state_file("wallpaper.mode"sv);
-    if (auto mode_file = Core::File::open(mode_path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate); !mode_file.is_error())
-        (void)mode_file.value()->write_until_depleted("stretch"sv);
+    if (!mode_path.is_empty()) {
+        if (auto mode_file = Core::File::open(mode_path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate); !mode_file.is_error()) {
+            (void)mode_file.value()->write_until_depleted("stretch"sv);
+            (void)::chmod(mode_path.characters(), 0600);
+        }
+    }
     return true;
 }
 
@@ -1136,7 +1185,12 @@ void handle_secret(Portal::MethodCall& call)
     auto app_id = call.string_argument(1);
     auto name = sanitized_app_id(app_id);
     auto dir = state_file("secrets"sv);
+    if (dir.is_empty()) {
+        call.reply_response(response_other_error, {});
+        return;
+    }
     (void)Core::System::mkdir(dir, 0700);
+    (void)::chmod(dir.characters(), 0700);
     auto path = ByteString::formatted("{}/{}", dir, name);
 
     Array<u8, 64> secret {};

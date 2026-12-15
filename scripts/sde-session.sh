@@ -51,6 +51,32 @@ SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
 
+FALLBACK_RUNTIME=""
+FALLBACK_STATE=""
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+    FALLBACK_RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-runtime.XXXXXX")" || {
+        echo "SDE session: cannot create a private runtime directory" >&2
+        exit 1
+    }
+    chmod 0700 "$FALLBACK_RUNTIME"
+    XDG_RUNTIME_DIR="$FALLBACK_RUNTIME"
+    export XDG_RUNTIME_DIR
+fi
+if [[ -z "${SDE_STATE_DIR:-}" && -z "${XDG_CONFIG_HOME:-}" && -z "${HOME:-}" ]]; then
+    FALLBACK_STATE="$(mktemp -d "${TMPDIR:-/tmp}/sde-state.XXXXXX")" || {
+        echo "SDE session: cannot create a private state directory" >&2
+        exit 1
+    }
+    chmod 0700 "$FALLBACK_STATE"
+    SDE_STATE_DIR="$FALLBACK_STATE"
+    export SDE_STATE_DIR
+fi
+cleanup_session_runtime() {
+    [[ -n "$FALLBACK_RUNTIME" ]] && rm -rf "$FALLBACK_RUNTIME"
+    [[ -n "$FALLBACK_STATE" ]] && rm -rf "$FALLBACK_STATE"
+    return 0
+}
+
 # Default the session IPC directory to the user's private runtime directory
 # when the caller (e.g. the installed sde-session launcher) did not export it.
 if [[ -z "${LIBWM_SESSION_DIR:-}" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
@@ -74,7 +100,7 @@ session_state_dir() {
     if [ -n "${SDE_STATE_DIR:-}" ]; then printf '%s' "$SDE_STATE_DIR"
     elif [ -n "${XDG_CONFIG_HOME:-}" ]; then printf '%s/sde' "$XDG_CONFIG_HOME"
     elif [ -n "${HOME:-}" ]; then printf '%s/.config/sde' "$HOME"
-    else printf '%s' /tmp/sde
+    else printf '%s' "$XDG_RUNTIME_DIR/sde-state"
     fi
 }
 
@@ -94,11 +120,13 @@ fi
 # XDG_DATA_DIRS is unset: setting a non-empty value without it hides all host
 # /usr/share/applications entries from the Taskbar XDG menu and portals.
 _base_xdg_data_dirs="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-for _flatpak_dir in "$HOME/.local/share/flatpak/exports/share" "/var/lib/flatpak/exports/share"; do
-    if [[ -d "$_flatpak_dir" && ":$_base_xdg_data_dirs:" != *":$_flatpak_dir:"* ]]; then
-        _base_xdg_data_dirs="$_base_xdg_data_dirs:$_flatpak_dir"
-    fi
-done
+if [[ -n "${HOME:-}" ]]; then
+    for _flatpak_dir in "$HOME/.local/share/flatpak/exports/share" "/var/lib/flatpak/exports/share"; do
+        if [[ -d "$_flatpak_dir" && ":$_base_xdg_data_dirs:" != *":$_flatpak_dir:"* ]]; then
+            _base_xdg_data_dirs="$_base_xdg_data_dirs:$_flatpak_dir"
+        fi
+    done
+fi
 export XDG_DATA_DIRS="$SDE_XDG_DATA:$_base_xdg_data_dirs"
 export SDE_MENU_DIR="${SDE_MENU_DIR:-$SDE_ROOT/Base/xdg/menus}"
 
@@ -165,7 +193,15 @@ fi
 
 SDE_SESSION_SHELL="${SDE_SESSION_SHELL:-$SDE_ROOT/scripts/sde-shell.sh $BUILD/bin/Taskbar $BUILD/bin/Terminal & $BUILD/bin/FileManager -d}"
 COMPOSITOR="${SDE_SESSION_COMPOSITOR:-$SDE_ROOT/build/WindowServer/WindowServer -n $SESSION_DISPLAY -s \"$SDE_SESSION_SHELL\"}"
-AUTOSTART_DIR="${SDE_SESSION_AUTOSTART_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/autostart}"
+if [[ -n "${SDE_SESSION_AUTOSTART_DIR:-}" ]]; then
+    AUTOSTART_DIR="$SDE_SESSION_AUTOSTART_DIR"
+elif [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+    AUTOSTART_DIR="$XDG_CONFIG_HOME/autostart"
+elif [[ -n "${HOME:-}" ]]; then
+    AUTOSTART_DIR="$HOME/.config/autostart"
+else
+    AUTOSTART_DIR="$(session_state_dir)/autostart"
+fi
 MAX_RESTARTS="${SDE_SESSION_MAX_RESTARTS:-3}"
 RESTART_DELAY="${SDE_SESSION_RESTART_DELAY:-1}"
 RUN_AUTOSTART="${SDE_SESSION_AUTOSTART:-1}"
@@ -223,13 +259,13 @@ SAFE_COMPOSITOR="${SDE_SESSION_COMPOSITOR_SAFE:-}"
 # restart a compositor that was never wedged. That happened: three runs of the
 # test suite restarted the session they were running in
 # (serenity-desktop-environment: docs/26-ci.md §6.3).
-HEARTBEAT_FILE="${SDE_SESSION_HEARTBEAT_FILE:-${XDG_RUNTIME_DIR:-/tmp}/sde-heartbeat-$SESSION_DISPLAY}"
+HEARTBEAT_FILE="${SDE_SESSION_HEARTBEAT_FILE:-$XDG_RUNTIME_DIR/sde-heartbeat-$SESSION_DISPLAY}"
 # The compositor (and its clients) inherit this and touch the file each second.
 export SDE_HEARTBEAT_FILE="$HEARTBEAT_FILE"
 # Left by the watchdog when it stops the compositor. The compositor shuts down
 # cleanly on SIGTERM and exits 0, which on its own means "the user quit"; this
 # marks the exit as the watchdog's, so the main loop restarts it instead.
-WATCHDOG_MARK="${XDG_RUNTIME_DIR:-/tmp}/sde-watchdog-$SESSION_DISPLAY.$$"
+WATCHDOG_MARK="$XDG_RUNTIME_DIR/sde-watchdog-$SESSION_DISPLAY.$$"
 
 # Idle-to-lock policy (R4.1/R4.2): if SDE_SESSION_IDLE_SECONDS > 0, run the
 # portable sde-idle daemon to lock after that many idle seconds. sde-idle is a
@@ -279,7 +315,7 @@ export WAYLAND_DISPLAY="$SESSION_DISPLAY"
 
 # A pid file so the power helper's portable logout fallback can stop us even
 # without logind.
-export SDE_SESSION_PID_FILE="${SDE_SESSION_PID_FILE:-${XDG_RUNTIME_DIR:-/tmp}/sde-session$SEAT_SUFFIX.pid}"
+export SDE_SESSION_PID_FILE="${SDE_SESSION_PID_FILE:-$XDG_RUNTIME_DIR/sde-session$SEAT_SUFFIX.pid}"
 echo $$ > "$SDE_SESSION_PID_FILE"
 SYSTEMD_SESSION_STARTED=0
 stop_systemd_session() {
@@ -287,7 +323,7 @@ stop_systemd_session() {
     command -v systemctl >/dev/null 2>&1 || return 0
     systemctl --user stop sde-session.target >/dev/null 2>&1 || true
 }
-trap 'stop_systemd_session; rm -f "$SDE_SESSION_PID_FILE"' EXIT
+trap 'stop_systemd_session; rm -f "$SDE_SESSION_PID_FILE"; cleanup_session_runtime' EXIT
 
 # Best-effort: publish the session environment to the D-Bus activation
 # environment (and systemd --user when present) so activated services (portals,
@@ -410,7 +446,7 @@ run_restore() {
 
 # Wait (bounded) for the compositor's Wayland socket before launching clients.
 wait_for_socket() {
-    local socket="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$SESSION_DISPLAY"
+    local socket="$XDG_RUNTIME_DIR/$SESSION_DISPLAY"
     local i
     for i in $(seq 1 50); do
         [ -e "$socket" ] && return 0
@@ -546,8 +582,13 @@ watch_compositor_hang() {
 # /bin/shutdown, /bin/reboot, /bin/logout) routes to logind instead of failing on
 # host binaries. The port's Process::resolve_executable_path() consults
 # LIBWM_SESSION_BIN_DIR first. Serenity-stdlib convention, standard backend.
-SESSION_BIN="${LIBWM_SESSION_BIN_DIR:-${XDG_RUNTIME_DIR:-/tmp}/sde-session-bin$SEAT_SUFFIX}"
+SESSION_BIN="${LIBWM_SESSION_BIN_DIR:-$XDG_RUNTIME_DIR/sde-session-bin$SEAT_SUFFIX}"
+if [[ -L "$SESSION_BIN" ]] || { [[ -e "$SESSION_BIN" ]] && [[ ! -d "$SESSION_BIN" ]]; }; then
+    echo "SDE session: error: session bin dir '$SESSION_BIN' is not a private directory" >&2
+    exit 1
+fi
 mkdir -p "$SESSION_BIN"
+chmod 0700 "$SESSION_BIN"
 for action in shutdown reboot logout suspend; do
     cat > "$SESSION_BIN/$action" <<EOF
 #!/bin/sh
@@ -594,8 +635,13 @@ if [ ! -x "$BUILD/bin/Taskbar" ]; then
         || echo "note: the Taskbar was not built; the session will have no panel" >&2
 fi
 
-APP_BIN="${SDE_SESSION_APP_BIN_DIR:-${XDG_RUNTIME_DIR:-/tmp}/sde-app-bin$SEAT_SUFFIX}"
+APP_BIN="${SDE_SESSION_APP_BIN_DIR:-$XDG_RUNTIME_DIR/sde-app-bin$SEAT_SUFFIX}"
+if [[ -L "$APP_BIN" ]] || { [[ -e "$APP_BIN" ]] && [[ ! -d "$APP_BIN" ]]; }; then
+    echo "SDE session: error: app bin dir '$APP_BIN' is not a private directory" >&2
+    exit 1
+fi
 mkdir -p "$APP_BIN"
+chmod 0700 "$APP_BIN"
 for app in "$BUILD/bin"/*; do
     [ -e "$app" ] || continue
     name="$(basename "$app")"
@@ -641,7 +687,7 @@ fi
 # a host compositor and must not stop a live native session, so skip this there.
 stop_stale_compositor() {
     local display="$1"
-    local runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    local runtime="$XDG_RUNTIME_DIR"
     local socket="$runtime/$display"
     local lock="$socket.lock"
     local pid dir cmd exe

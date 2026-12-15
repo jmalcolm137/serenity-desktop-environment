@@ -6,6 +6,7 @@
 
 #include <LibXDG/BaseDirs.h>
 
+#include <pwd.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -51,7 +52,9 @@ ByteString home_directory()
 {
     if (auto const* home = getenv("HOME"); home && *home)
         return ByteString(home);
-    return ByteString { "/tmp" };
+    if (auto* passwd = getpwuid(getuid()); passwd && passwd->pw_dir && *passwd->pw_dir)
+        return ByteString { passwd->pw_dir };
+    return ByteString::formatted("/run/user/{}", getuid());
 }
 
 ByteString config_home()

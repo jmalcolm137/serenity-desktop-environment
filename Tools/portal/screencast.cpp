@@ -1935,23 +1935,7 @@ static struct capture* begin_capture(struct screencast_state* state, struct sess
 
 ByteString screencast_state_path(StringView name)
 {
-    auto state = Core::Environment::get("SDE_STATE_DIR"sv);
-    ByteString base;
-    if (state.has_value() && !state->is_empty()) {
-        base = state->to_byte_string();
-    } else {
-        auto config = Core::Environment::get("XDG_CONFIG_HOME"sv);
-        if (config.has_value() && !config->is_empty()) {
-            base = ByteString::formatted("{}/sde", config->to_byte_string());
-        } else {
-            auto home = Core::Environment::get("HOME"sv);
-            ByteString home_path = home.has_value() ? home->to_byte_string() : ByteString { "/tmp" };
-            base = ByteString::formatted("{}/.config/sde", home_path);
-        }
-    }
-    // Create the state directory (and its parents) if needed.
-    (void)Core::Directory::create(base, Core::Directory::CreateDirectories::Yes, 0700);
-    return ByteString::formatted("{}/{}", base, name);
+    return Portal::state_file(name);
 }
 
 // --- D-Bus interface --------------------------------------------------------
@@ -2471,8 +2455,22 @@ int capture_png(ByteString const& path)
         if (!bitmap.is_error()) {
             auto png = Gfx::PNGWriter::encode(*bitmap.value());
             if (!png.is_error()) {
-                if (auto file = Core::File::open(path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate); !file.is_error()) {
-                    if (!file.value()->write_until_depleted(png.value()).is_error())
+                int fd = ::open(path.characters(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+                if (fd >= 0) {
+                    auto const& bytes = png.value();
+                    size_t offset = 0;
+                    bool ok = true;
+                    while (offset < bytes.size()) {
+                        ssize_t written = ::write(fd, bytes.data() + offset, bytes.size() - offset);
+                        if (written <= 0) {
+                            ok = false;
+                            break;
+                        }
+                        offset += static_cast<size_t>(written);
+                    }
+                    if (::close(fd) != 0)
+                        ok = false;
+                    if (ok)
                         result = 0;
                 }
             }

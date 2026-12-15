@@ -14,6 +14,7 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/StringBuilder.h>
 #include <AK/Vector.h>
+#include <LibCore/Directory.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
@@ -26,6 +27,8 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -49,11 +52,54 @@ void ensure_session_environment()
         (void)setenv("WAYLAND_DISPLAY", session_display->characters(), 1);
 }
 
+static bool ensure_private_directory(ByteString const& path)
+{
+    if (path.is_empty() || !path.starts_with('/'))
+        return false;
+    struct stat status {};
+    if (::lstat(path.characters(), &status) == 0) {
+        if (S_ISLNK(status.st_mode) || !S_ISDIR(status.st_mode) || status.st_uid != getuid())
+            return false;
+        return ::chmod(path.characters(), 0700) == 0;
+    }
+    if (errno != ENOENT)
+        return false;
+    if (auto result = Core::Directory::create(path, Core::Directory::CreateDirectories::Yes, 0700); result.is_error())
+        return false;
+    if (::lstat(path.characters(), &status) != 0)
+        return false;
+    return !S_ISLNK(status.st_mode) && S_ISDIR(status.st_mode) && status.st_uid == getuid();
+}
+
+static ByteString temporary_private_directory(StringView prefix)
+{
+    ByteString base;
+    if (auto tmp = environment("TMPDIR"sv); tmp.has_value() && tmp->starts_with('/'))
+        base = tmp.value();
+    else
+        base = ByteString { "/tmp" };
+    auto pattern = ByteString::formatted("{}/{}-XXXXXX", base, prefix);
+    Vector<char> buffer;
+    buffer.resize(pattern.length() + 1);
+    memcpy(buffer.data(), pattern.characters(), pattern.length() + 1);
+    char* created = ::mkdtemp(buffer.data());
+    if (!created)
+        return {};
+    ::chmod(created, 0700);
+    return ByteString { created };
+}
+
 ByteString runtime_dir()
 {
-    if (auto value = environment("XDG_RUNTIME_DIR"sv); value.has_value() && !value->is_empty())
-        return value.value();
-    return ByteString { "/tmp" };
+    if (auto value = environment("XDG_RUNTIME_DIR"sv); value.has_value() && !value->is_empty()) {
+        if (ensure_private_directory(value.value()))
+            return value.value();
+        return {};
+    }
+    static ByteString fallback;
+    if (fallback.is_empty())
+        fallback = temporary_private_directory("sde-portal-runtime"sv);
+    return fallback;
 }
 
 ByteString state_file(StringView name)
@@ -65,10 +111,16 @@ ByteString state_file(StringView name)
         base = ByteString::formatted("{}/sde", config.value());
     else if (auto home = environment("HOME"sv); home.has_value() && !home->is_empty())
         base = ByteString::formatted("{}/.config/sde", home.value());
-    else
-        base = ByteString { "/tmp/sde" };
-
-    (void)Core::System::mkdir(base, 0700);
+    else {
+        static ByteString fallback;
+        if (fallback.is_empty())
+            fallback = temporary_private_directory("sde-portal-state"sv);
+        base = fallback;
+    }
+    if (!ensure_private_directory(base))
+        return {};
+    if (name.is_empty() || name.contains('/') || name.contains(".."sv))
+        return {};
     return ByteString::formatted("{}/{}", base, name);
 }
 

@@ -161,7 +161,7 @@ find_package(Threads REQUIRED)
 
 set(PORTAL_LAGOM ak coreminimal corebasic core threading main)
 sde_portal_tool(sde-settings-portal
-    SOURCES portal/dbus.cpp portal/introspection.cpp portal/settings-portal.cpp
+    SOURCES portal/dbus.cpp portal/host.cpp portal/introspection.cpp portal/settings-portal.cpp
     LAGOM ${PORTAL_LAGOM})
 
 # xdg-desktop-portal-serenity (R5): the backend for org.freedesktop.impl.portal.*

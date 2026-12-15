@@ -43,46 +43,9 @@ struct Shortcut {
     Optional<ByteString> description;
 };
 
-ByteString user_runtime_dir()
-{
-    if (auto value = Core::Environment::get("XDG_RUNTIME_DIR"sv); value.has_value() && !value->is_empty())
-        return value->to_byte_string();
-    return "/tmp"sv;
-}
-
-// The user config dir: $XDG_CONFIG_HOME, else $HOME/.config, else /tmp.
-ByteString user_config_dir()
-{
-    if (auto value = Core::Environment::get("XDG_CONFIG_HOME"sv); value.has_value() && !value->is_empty())
-        return value->to_byte_string();
-    if (auto home = Core::Environment::get("HOME"sv); home.has_value() && !home->is_empty())
-        return ByteString::formatted("{}/.config", *home);
-    return "/tmp"sv;
-}
-
-// Recursively create a directory, assembled from Core::System::mkdir. Failures
-// (including EEXIST) are ignored, exactly like the original.
-void create_directories(ByteString const& path, mode_t mode)
-{
-    for (size_t i = 1; i <= path.length(); ++i) {
-        if (i != path.length() && path[i] != '/')
-            continue;
-        auto component = path.substring(0, i);
-        if (component.is_empty())
-            continue;
-        (void)Core::System::mkdir(component, mode);
-    }
-}
-
 ByteString shortcuts_ini_path()
 {
-    ByteString base;
-    if (auto state = Core::Environment::get("SDE_STATE_DIR"sv); state.has_value() && !state->is_empty())
-        base = state->to_byte_string();
-    else
-        base = ByteString::formatted("{}/sde", user_config_dir());
-    create_directories(base, 0700);
-    return ByteString::formatted("{}/global-shortcuts.ini", base);
+    return Portal::state_file("global-shortcuts.ini"sv);
 }
 
 // The trigger format is "CTRL+ALT+t"; normalise the modifier names to the ones
@@ -218,6 +181,8 @@ void Backend::list_shortcuts(Portal::MethodCall& call)
 void Backend::write_shortcuts_ini()
 {
     auto path = shortcuts_ini_path();
+    if (path.is_empty())
+        return;
     auto config = Core::ConfigFile::open(path, Core::ConfigFile::AllowWriting::Yes);
     if (config.is_error()) {
         dbgln("sde-global-shortcuts-portal: could not write {}: {}", path, config.error());
@@ -242,9 +207,12 @@ void Backend::ensure_fifo()
 {
     if (m_fifo_notifier)
         return;
-    auto path = ByteString::formatted("{}/sde-global-shortcuts.fifo", user_runtime_dir());
+    auto runtime = Portal::runtime_dir();
+    if (runtime.is_empty())
+        return;
+    auto path = ByteString::formatted("{}/sde-global-shortcuts.fifo", runtime);
     (void)Core::System::mkfifo(path, 0600);
-    auto fd = Core::System::open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    auto fd = Core::System::open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     if (fd.is_error()) {
         dbgln("sde-global-shortcuts-portal: could not open {}: {}", path, fd.error());
         return;

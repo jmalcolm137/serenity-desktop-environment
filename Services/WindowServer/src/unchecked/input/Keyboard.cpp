@@ -21,6 +21,7 @@
 
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibXDG/BaseDirs.h>
 
 #include <ctime>
 #include <fcntl.h>
@@ -72,12 +73,8 @@ static bool perform_key_action(Server& server, Config::Action action)
 // it watches (R5).
 static void report_global_shortcut(StringView session, StringView id)
 {
-    ByteString path;
-    if (auto const* runtime = getenv("XDG_RUNTIME_DIR"); runtime && *runtime)
-        path = ByteString::formatted("{}/sde-global-shortcuts.fifo", runtime);
-    else
-        path = ByteString { "/tmp/sde-global-shortcuts.fifo" };
-    int fd = ::open(path.characters(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    auto path = ByteString::formatted("{}/sde-global-shortcuts.fifo", XDG::runtime_dir());
+    int fd = ::open(path.characters(), O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0)
         return;
     auto message = ByteString::formatted("{}\t{}\n", session, id);

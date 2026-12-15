@@ -96,4 +96,26 @@ else
     exit 1
 fi
 
+echo "=== sde-session.sh uses private temporary dirs when the XDG vars are unset ==="
+mkdir -p "$RUNTIME/tmp"
+chmod 700 "$RUNTIME/tmp"
+env -u XDG_RUNTIME_DIR -u SDE_STATE_DIR -u XDG_CONFIG_HOME -u HOME \
+    TMPDIR="$RUNTIME/tmp" \
+    SDE_TEST_DUMP="$RUNTIME/env-fallback.dump" \
+    SDE_SESSION_COMPOSITOR="$RUNTIME/stub-compositor" \
+    SDE_SESSION_AUTOSTART=0 SDE_SESSION_RESTORE=0 \
+    SDE_SESSION_MAX_RESTARTS=0 SDE_SESSION_RESTART_DELAY=0 \
+    SDE_SERVICE_BIN_DIR="$RUNTIME/services" \
+    SDE_SESSION_SLEEP_BIN="$RUNTIME/no-sleep" SDE_SESSION_IDLE_SECONDS=0 SDE_KEYRING=0 \
+    LIBWM_SESSION_BIN_DIR="$RUNTIME/sbin-fallback" \
+    timeout 15 "$SDE_ROOT/scripts/sde-session.sh" > "$RUNTIME/session-fallback.log" 2>&1 || true
+fallback_dump="$(cat "$RUNTIME/env-fallback.dump" 2>/dev/null || true)"
+if [[ "$fallback_dump" == "$RUNTIME/tmp"/sde-runtime.*/sde-session ]] && [[ "$fallback_dump" != "/tmp/sde-session" ]]; then
+    echo "  ok: fallback session dir is private under TMPDIR ($fallback_dump)"
+else
+    echo "  FAIL: fallback session dir is '$fallback_dump'"
+    tail -20 "$RUNTIME/session-fallback.log"
+    exit 1
+fi
+
 echo "==> session-dir test PASSED"

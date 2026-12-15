@@ -52,7 +52,7 @@ static void adopt_session_display()
     else if (auto const* home = getenv("HOME"); home && *home)
         directory = ByteString::formatted("{}/.config/sde", home);
     else
-        directory = ByteString { "/tmp/sde" };
+        return;
 
     auto const path = ByteString::formatted("{}/xwayland-display", directory);
     for (int attempt = 0; attempt < 50; ++attempt) {

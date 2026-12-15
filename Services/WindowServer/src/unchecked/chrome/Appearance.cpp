@@ -19,6 +19,7 @@
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Palette.h>
 #include <LibGfx/SystemTheme.h>
+#include <LibXDG/BaseDirs.h>
 
 #include <fcntl.h>
 #include <stdlib.h>
@@ -27,9 +28,7 @@
 
 static ByteString theme_broker_path()
 {
-    if (auto const* runtime = getenv("XDG_RUNTIME_DIR"); runtime && *runtime)
-        return ByteString::formatted("{}/sde-theme", runtime);
-    return ByteString { "/tmp/sde-theme" };
+    return ByteString::formatted("{}/sde-theme", XDG::runtime_dir());
 }
 
 void apply_theme_path(Server& server, ByteString const& theme_path)
@@ -145,9 +144,7 @@ void watch_theme_broker(Server& server)
 // applies them to its own chrome and persists the choice to [Fonts].
 static ByteString fonts_broker_path()
 {
-    if (auto const* runtime = getenv("XDG_RUNTIME_DIR"); runtime && *runtime)
-        return ByteString::formatted("{}/sde-fonts", runtime);
-    return ByteString { "/tmp/sde-fonts" };
+    return ByteString::formatted("{}/sde-fonts", XDG::runtime_dir());
 }
 
 static void apply_font_queries(Server& server, ByteString const& default_query, ByteString const& fixed_width_query, ByteString const& window_title_query)
