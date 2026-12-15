@@ -44,6 +44,13 @@ RUN git init /opt/libgui-wayland \
     && git -C /opt/libgui-wayland checkout --quiet FETCH_HEAD \
     && /opt/libgui-wayland/scripts/fetch-serenity.sh
 
+# The framework is SerenityOS + our port patches, and SerenityOS marks a few
+# parameters with Clang's [[clang::noescape]]. GCC (Arch's default C++ compiler,
+# and what the CI image uses) treats that attribute as unknown, which -Werror
+# turns into a failure. Suppress only that attribute diagnostic for the image's
+# framework build; the SDE's own targets add their own compiler-aware options.
+ENV CXXFLAGS="-Wno-attributes"
+
 # wlroots, which the SDE vendors as a build, not as source.
 # Same reason as the framework clone above: an explicit revision, not a branch.
 RUN git init /opt/sde \
