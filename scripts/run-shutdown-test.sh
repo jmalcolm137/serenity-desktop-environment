@@ -41,9 +41,10 @@ COMP="$SDE_ROOT/build/WindowServer/WindowServer"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
 "$SDE_ROOT/scripts/build-window-server.sh" >/dev/null
+"$SDE_ROOT/scripts/build-target.sh" native-app-test >/dev/null
 INPUT_BUILD="$(dirname "$("$SDE_ROOT/scripts/build-virtual-input.sh" | tail -1)")"
 VI="$INPUT_BUILD/virtual-input-test"
-APP="$INPUT_BUILD/native-app-test"
+APP="$SDE_ROOT/build/tools/native-app-test"
 
 # The session-lock client, built as run-lock-test.sh does.
 LOCK_BUILD="$SDE_ROOT/build/shutdown-test"

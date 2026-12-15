@@ -53,6 +53,20 @@ fi
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-sessmem.XXXXXX")"
 chmod 700 "$RUNTIME"
 
+# The layout a real session gives LibWM: one application directory containing
+# both the framework apps and the SDE's service binaries. The Audio applet needs
+# AudioServer on that path (LibWM auto-spawns it), otherwise it exits and the
+# client count is one short.
+APP_BIN="$RUNTIME/app-bin"
+mkdir -p "$APP_BIN"
+for app in "$BUILD/bin"/*; do
+    [ -e "$app" ] || continue
+    ln -s "$app" "$APP_BIN/$(basename "$app")"
+done
+for service in AudioServer NotificationServer ImageDecoder WebContent RequestServer SQLServer WebWorker MediaServer VideoDecoderServer; do
+    [ -x "$SDE_ROOT/build/$service/$service" ] && ln -sf "$SDE_ROOT/build/$service/$service" "$APP_BIN/$service"
+done
+
 # The runner's XDG_RUNTIME_DIR may not exist or may not be writable -- a container is
 # not a login session -- and then the compositor cannot create its Wayland socket at
 # all ("failed to create a Wayland socket"), so the desktop never comes up.
@@ -80,7 +94,7 @@ setsid env -u WAYLAND_DISPLAY -u DISPLAY \
     SDE_STATE_DIR="$RUNTIME" \
     SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$SERENITY/Base/res}" \
     LD_LIBRARY_PATH="$BUILD/lib" \
-    LIBWM_APP_BIN_DIR="$BUILD/bin" LIBWM_SESSION_BIN_DIR="$RUNTIME/sbin" \
+    LIBWM_APP_BIN_DIR="$APP_BIN" LIBWM_SESSION_BIN_DIR="$RUNTIME/sbin" \
     SDE_PERF_STATS="$PERF" \
     "$COMP" -n "$SOCK" -s "$STARTUP" > "$RUNTIME/comp.log" 2>&1 &
 COMP_PID=$!

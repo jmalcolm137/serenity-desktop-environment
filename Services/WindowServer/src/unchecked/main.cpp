@@ -419,18 +419,12 @@ static void spawn_startup_command(StringView command)
     // in it, or in any program started from it, whatever the terminal did. Spawning
     // each command as the only job of its own shell leaves the dispositions alone.
     for (auto const& piece : StartupCommand::split(command)) {
-        auto parsed = XDG::split_command_line(piece);
-        if (!parsed.has_value()) {
-            warnln("WindowServer: could not parse startup command '{}'", piece);
-            continue;
-        }
-        auto arguments = parsed.release_value();
-        Vector<char*> argv;
-        argv.ensure_capacity(arguments.size() + 1);
-        for (auto& argument : arguments)
-            argv.unchecked_append(const_cast<char*>(argument.characters()));
-        argv.unchecked_append(nullptr);
-
+        // The -s startup command is a documented shell command string (tests and
+        // users use `;`, quoting and field expansion in it), so run each
+        // `&`-separated piece as the foreground job of its own shell. The pieces
+        // themselves are split by StartupCommand; the shell is what makes the
+        // individual command's syntax work.
+        auto piece_string = piece.to_byte_string();
         pid_t intermediate = fork();
         if (intermediate < 0) {
             warnln("WindowServer: could not fork startup command '{}': {}", piece, strerror(errno));
@@ -444,7 +438,7 @@ static void spawn_startup_command(StringView command)
             // after all.
             signal(SIGINT, SIG_DFL);
             signal(SIGQUIT, SIG_DFL);
-            ::execvp(argv[0], argv.data());
+            execl("/bin/sh", "/bin/sh", "-c", piece_string.characters(), static_cast<char*>(nullptr));
             _exit(127);
         } else {
             int status = 0;
