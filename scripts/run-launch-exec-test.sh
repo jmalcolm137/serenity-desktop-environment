@@ -48,6 +48,11 @@ check() {
 
 echo "=== launch-exec test ==="
 check "LAUNCH-EXEC-TEST: opened /bin/DisplaySettings = true"
+# Launching is asynchronous: wait for the child to exec instead of racing it.
+for _ in $(seq 1 40); do
+    [[ -e "$RUNTIME/ran" ]] && break
+    sleep 0.05
+done
 if [[ -e "$RUNTIME/ran" ]]; then
     echo "  ok: the executable ran"
 else
