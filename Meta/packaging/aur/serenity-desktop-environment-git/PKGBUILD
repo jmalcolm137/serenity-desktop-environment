@@ -29,7 +29,7 @@ makedepends=(
     libpulse zip unzip patchelf
 )
 source=(
-    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#commit=9b355b89f9780cb8140d9c71a90a481f48f8f70d"
+    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#commit=c0b84a3cf9d05724608667664a72ba94347056ef"
 )
 sha256sums=('SKIP')
 
