@@ -96,7 +96,9 @@ foreach(_lib IN LISTS SDE_LAGOM_LIBRARIES)
     list(APPEND SDE_LAGOM_FILES "${_file}")
 endforeach()
 set(WINDOWSERVER "${SDE_LAGOM_BUILD_DIR}/lib/libwindowserver.so" CACHE FILEPATH "libgui-wayland's windowserver shim" FORCE)
-list(APPEND SDE_LAGOM_FILES "${WINDOWSERVER}")
+# LibWM builds libwm.so and creates libwindowserver.so as a post-build symlink;
+# ask ninja for the real target output, not the undeclared symlink.
+list(APPEND SDE_LAGOM_FILES "${SDE_LAGOM_BUILD_DIR}/lib/libwm.so")
 
 # The applications built inside Lagom with the SDE's patches (scripts/build.sh
 # builds Terminal by default; the session starts the Taskbar and FileManager).

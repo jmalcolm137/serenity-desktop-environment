@@ -7,6 +7,7 @@
 // tools. Usage: sde-screenshot <out.ppm>
 #define _GNU_SOURCE
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

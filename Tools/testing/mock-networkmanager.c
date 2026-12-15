@@ -37,6 +37,7 @@
 // Usage: mock-networkmanager [--delay-ms N] [--hang-ap] [--chatter-ms N] [--extra-aps]
 
 #include <dbus/dbus.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

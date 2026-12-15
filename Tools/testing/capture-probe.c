@@ -34,6 +34,7 @@
 #include <fcntl.h>
 #include <gbm.h>
 #include <poll.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -321,7 +322,8 @@ static void start_output_dmabuf_capture(void)
                 for (int x = 0; x < g.output_width; x += 8)
                     sum += p[(size_t)y * stride + (size_t)x * 4] + p[(size_t)y * stride + (size_t)x * 4 + 1];
             g.out_frame_checksum = sum;
-            if (char const* path = getenv("SDE_FRAME_DUMP"); path && *path) {
+            char const* path = getenv("SDE_FRAME_DUMP");
+            if (path && *path) {
                 FILE* out = fopen(path, "wb");
                 if (out) {
                     fprintf(out, "P6\n%d %d\n255\n", g.output_width, g.output_height);
@@ -419,7 +421,8 @@ static void cur_frame_ready(void* data, struct ext_image_copy_capture_frame_v1* 
     // Diagnostic: the cursor bitmap the compositor hands to capture clients is
     // the one it draws, so this is how a cursor-shape artifact is inspected
     // without a screenshot (screencopy does not include the hardware cursor).
-    if (char const* path = getenv("SDE_CURSOR_DUMP"); path && *path) {
+    char const* path = getenv("SDE_CURSOR_DUMP");
+    if (path && *path) {
         FILE* out = fopen(path, "wb");
         if (out && g_cursor.shm.data && g_cursor.shm.width > 0 && g_cursor.shm.height > 0) {
             fprintf(out, "P6\n%d %d\n255\n", g_cursor.shm.width, g_cursor.shm.height);
