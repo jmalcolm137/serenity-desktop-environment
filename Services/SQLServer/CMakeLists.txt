@@ -40,7 +40,7 @@ target_include_directories(SQLServer PRIVATE
     "${SERENITY_BUILD_DIR}/Userland/Libraries"
     "${SERENITY_BUILD_DIR}/Userland/Services")
 
-target_compile_options(SQLServer PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(SQLServer PRIVATE -fno-exceptions)
 target_link_options(SQLServer PRIVATE "-Wl,--no-as-needed")
 
 target_link_directories(SQLServer PRIVATE "${SERENITY_BUILD_DIR}/lib")

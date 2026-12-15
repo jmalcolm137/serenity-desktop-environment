@@ -36,7 +36,7 @@ target_include_directories(sde-xdg PUBLIC
     "${SERENITY_SRC}"
     "${SERENITY_SRC}/Userland/Libraries"
     "${SERENITY_BUILD_DIR}")
-target_compile_options(sde-xdg PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(sde-xdg PRIVATE -fno-exceptions)
 target_link_directories(sde-xdg PUBLIC "${SERENITY_BUILD_DIR}/lib")
 target_link_libraries(sde-xdg PUBLIC
     ${LAGOM_ak}

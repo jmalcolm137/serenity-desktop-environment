@@ -53,7 +53,7 @@ target_include_directories(AudioServer PRIVATE
 
 # PipeWire's C API leaves enum/struct members zero-initialized under designated
 # initializers, which the build treats as errors.
-target_compile_options(AudioServer PRIVATE -Wno-literal-suffix -fno-exceptions -Wno-missing-field-initializers)
+target_compile_options(AudioServer PRIVATE -fno-exceptions -Wno-missing-field-initializers)
 # Keep the static initializers (if any) from being dropped by the linker.
 target_link_options(AudioServer PRIVATE "-Wl,--no-as-needed")
 

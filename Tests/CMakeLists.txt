@@ -34,7 +34,7 @@ function(add_sde_unit_test name)
     cmake_parse_arguments(ARG "" "SOURCE" "LIBS;EXTRA_SOURCES" ${ARGN})
     add_executable(${name} "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_SOURCE}" ${ARG_EXTRA_SOURCES})
     target_include_directories(${name} PRIVATE "${SERENITY_SRC}" "${SERENITY_SRC}/Userland/Libraries" "${SERENITY_BUILD_DIR}")
-    target_compile_options(${name} PRIVATE -Wno-literal-suffix -fno-exceptions)
+    target_compile_options(${name} PRIVATE -fno-exceptions)
     target_link_directories(${name} PRIVATE "${SERENITY_BUILD_DIR}/lib")
     target_link_libraries(${name} PRIVATE
         ${LAGOM_ak}
@@ -63,7 +63,7 @@ function(add_sde_test name)
         "${SERENITY_BUILD_DIR}/Userland/Libraries"
         "${SERENITY_BUILD_DIR}/Userland/Services"
         "${LIBGUI_WAYLAND_SRC}/src")
-    target_compile_options(${name} PRIVATE -Wno-literal-suffix -fno-exceptions)
+    target_compile_options(${name} PRIVATE -fno-exceptions)
     # LibWM registers its portal from a static initializer; keep it loaded.
     target_link_options(${name} PRIVATE "-Wl,--no-as-needed")
     target_link_directories(${name} PRIVATE "${SERENITY_BUILD_DIR}/lib")

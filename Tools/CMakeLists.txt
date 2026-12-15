@@ -135,7 +135,7 @@ function(sde_portal_tool name)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;LAGOM;LIBRARIES")
     add_executable(${name} ${ARG_SOURCES})
     set_target_properties(${name} PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    target_compile_options(${name} PRIVATE -fno-exceptions -Wno-literal-suffix -O2 -Wall)
+    target_compile_options(${name} PRIVATE -fno-exceptions -O2 -Wall)
     target_include_directories(${name} PRIVATE
         "${CMAKE_CURRENT_BINARY_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/portal"
@@ -242,7 +242,7 @@ sde_portal_tool(sde-polkit-agent
 # ($XDG_CONFIG_HOME/autostart + $XDG_CONFIG_DIRS/autostart).
 add_executable(sde-autostart sde-autostart/main.cpp)
 set_target_properties(sde-autostart PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(sde-autostart PRIVATE -fno-exceptions -Wno-literal-suffix -O2 -Wall)
+target_compile_options(sde-autostart PRIVATE -fno-exceptions -O2 -Wall)
 target_link_options(sde-autostart PRIVATE "LINKER:--as-needed")
 target_link_libraries(sde-autostart PRIVATE sde-xdg ${LAGOM_main})
 set_target_properties(sde-autostart PROPERTIES
@@ -253,7 +253,7 @@ set_target_properties(sde-autostart PROPERTIES
 # mimeapps.list + DesktopEntry Exec= expansion).
 add_executable(sde-open sde-open/main.cpp)
 set_target_properties(sde-open PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(sde-open PRIVATE -fno-exceptions -Wno-literal-suffix -O2 -Wall)
+target_compile_options(sde-open PRIVATE -fno-exceptions -O2 -Wall)
 target_link_options(sde-open PRIVATE "LINKER:--as-needed")
 target_link_libraries(sde-open PRIVATE sde-xdg ${LAGOM_main})
 set_target_properties(sde-open PROPERTIES
@@ -263,7 +263,7 @@ set_target_properties(sde-open PROPERTIES
 # sde-trash: freedesktop.org Trash CLI ($XDG_DATA_HOME/Trash).
 add_executable(sde-trash sde-trash/main.cpp)
 set_target_properties(sde-trash PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(sde-trash PRIVATE -fno-exceptions -Wno-literal-suffix -O2 -Wall)
+target_compile_options(sde-trash PRIVATE -fno-exceptions -O2 -Wall)
 target_link_options(sde-trash PRIVATE "LINKER:--as-needed")
 target_link_libraries(sde-trash PRIVATE sde-xdg ${LAGOM_main})
 set_target_properties(sde-trash PROPERTIES

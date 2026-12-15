@@ -42,7 +42,7 @@ target_include_directories(LaunchServer PRIVATE
     "${SERENITY_BUILD_DIR}/libwm/stubs"
     "${LIBGUI_WAYLAND_SRC}/src")
 
-target_compile_options(LaunchServer PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(LaunchServer PRIVATE -fno-exceptions)
 
 # Environment.cpp's last-resort resource root. The session exports SERENITY_RES_ROOT
 # and this service resolves no resources, so the baked-in fallback stays empty.

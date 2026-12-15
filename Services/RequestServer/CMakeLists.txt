@@ -46,7 +46,7 @@ target_include_directories(RequestServer PRIVATE
     "${SERENITY_BUILD_DIR}/Userland/Libraries"
     "${SERENITY_BUILD_DIR}/Userland/Services")
 
-target_compile_options(RequestServer PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(RequestServer PRIVATE -fno-exceptions)
 target_link_options(RequestServer PRIVATE "-Wl,--no-as-needed")
 
 target_link_directories(RequestServer PRIVATE "${SERENITY_BUILD_DIR}/lib")

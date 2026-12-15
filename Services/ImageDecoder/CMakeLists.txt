@@ -32,7 +32,7 @@ target_include_directories(ImageDecoder PRIVATE
     "${SERENITY_BUILD_DIR}/Userland/Libraries"
     "${SERENITY_BUILD_DIR}/Userland/Services")
 
-target_compile_options(ImageDecoder PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(ImageDecoder PRIVATE -fno-exceptions)
 
 target_link_directories(ImageDecoder PRIVATE "${SERENITY_BUILD_DIR}/lib")
 target_link_libraries(ImageDecoder PRIVATE

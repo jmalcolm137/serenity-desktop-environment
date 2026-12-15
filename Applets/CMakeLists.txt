@@ -45,7 +45,7 @@ target_include_directories(SDEAudioClient PUBLIC
     "${SERENITY_BUILD_DIR}/Userland"
     "${SERENITY_BUILD_DIR}/Userland/Libraries"
     "${SERENITY_BUILD_DIR}/Userland/Services")
-target_compile_options(SDEAudioClient PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(SDEAudioClient PRIVATE -fno-exceptions)
 
 # add_sde_applet(<Name> SOURCES a.cpp b.cpp [LIBS lib1 lib2])
 #
@@ -83,7 +83,7 @@ function(add_sde_applet name)
         "${LIBGUI_WAYLAND_SRC}/src")
     # Host stubs for Serenity-only headers (WindowServer/Window.h -> WMEventMask).
     target_include_directories(${name} BEFORE PRIVATE "${SDE_ROOT}/Libraries/Compat")
-    target_compile_options(${name} PRIVATE -Wno-literal-suffix -fno-exceptions)
+    target_compile_options(${name} PRIVATE -fno-exceptions)
     target_link_options(${name} PRIVATE "-Wl,--no-as-needed")
     target_link_directories(${name} PRIVATE "${SERENITY_BUILD_DIR}/lib")
     target_link_libraries(${name} PRIVATE
@@ -140,7 +140,7 @@ target_include_directories(sde-applet-host PRIVATE
     "${SERENITY_BUILD_DIR}/Userland/Services"
     "${LIBGUI_WAYLAND_SRC}/src"
     ${DBUS_INCLUDE_DIRS})
-target_compile_options(sde-applet-host PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(sde-applet-host PRIVATE -fno-exceptions)
 target_link_options(sde-applet-host PRIVATE "LINKER:--no-as-needed")
 target_link_directories(sde-applet-host PRIVATE "${SERENITY_BUILD_DIR}/lib" ${DBUS_LIBRARY_DIRS})
 target_link_libraries(sde-applet-host PRIVATE

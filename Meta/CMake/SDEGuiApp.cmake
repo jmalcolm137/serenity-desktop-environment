@@ -36,7 +36,7 @@ function(sde_add_gui_executable target_name)
         "${SERENITY_BUILD_DIR}/Userland/Libraries"
         "${SERENITY_BUILD_DIR}/Userland/Services"
         "${LIBGUI_WAYLAND_SRC}/src")
-    target_compile_options(${target_name} PRIVATE -Wno-literal-suffix -fno-exceptions)
+    target_compile_options(${target_name} PRIVATE -fno-exceptions)
     target_link_directories(${target_name} PRIVATE "${SERENITY_BUILD_DIR}/lib")
     if (ARG_NO_AS_NEEDED)
         # Keep the in-process WindowServer shim loaded even when the app does not

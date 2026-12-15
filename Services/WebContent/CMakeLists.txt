@@ -51,7 +51,7 @@ target_include_directories(WebContent PRIVATE
     "${SERENITY_BUILD_DIR}/Userland/Services"
     "${LIBGUI_WAYLAND_SRC}/src")
 
-target_compile_options(WebContent PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(WebContent PRIVATE -fno-exceptions)
 # LibWM registers its portals from a static initializer; keep the library loaded.
 target_link_options(WebContent PRIVATE "-Wl,--no-as-needed")
 

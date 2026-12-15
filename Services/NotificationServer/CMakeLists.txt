@@ -56,7 +56,7 @@ target_include_directories(NotificationServer PRIVATE
     "${SERENITY_BUILD_DIR}/Userland/Services"
     "${LIBGUI_WAYLAND_SRC}/src")
 
-target_compile_options(NotificationServer PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(NotificationServer PRIVATE -fno-exceptions)
 target_link_options(NotificationServer PRIVATE "-Wl,--no-as-needed")
 
 target_link_directories(NotificationServer PRIVATE "${SERENITY_BUILD_DIR}/lib")

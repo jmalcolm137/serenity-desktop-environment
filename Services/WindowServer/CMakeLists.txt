@@ -252,7 +252,7 @@ target_include_directories(WindowServer PRIVATE
     "${SERENITY_BUILD_DIR}"
     "${SERENITY_BUILD_DIR}/Userland/Services")
 
-target_compile_options(WindowServer PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(WindowServer PRIVATE -fno-exceptions)
 target_compile_definitions(WindowServer PRIVATE WLR_USE_UNSTABLE)
 target_link_options(WindowServer PRIVATE "LINKER:--as-needed")
 

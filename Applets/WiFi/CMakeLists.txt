@@ -43,7 +43,7 @@ target_include_directories(WifiApplet PRIVATE
     "${LIBGUI_WAYLAND_SRC}/src"
     ${DBUS_INCLUDE_DIRS})
 
-target_compile_options(WifiApplet PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(WifiApplet PRIVATE -fno-exceptions)
 target_link_directories(WifiApplet PRIVATE "${SERENITY_BUILD_DIR}/lib" ${DBUS_LIBRARY_DIRS})
 target_link_options(WifiApplet PRIVATE "LINKER:--no-as-needed")
 target_link_libraries(WifiApplet PRIVATE

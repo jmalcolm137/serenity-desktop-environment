@@ -37,7 +37,7 @@ target_include_directories(BatteryApplet PRIVATE
     "${SERENITY_BUILD_DIR}/Userland/Services"
     "${LIBGUI_WAYLAND_SRC}/src")
 
-target_compile_options(BatteryApplet PRIVATE -Wno-literal-suffix -fno-exceptions)
+target_compile_options(BatteryApplet PRIVATE -fno-exceptions)
 
 target_link_directories(BatteryApplet PRIVATE "${SERENITY_BUILD_DIR}/lib")
 target_link_options(BatteryApplet PRIVATE "LINKER:--no-as-needed")
