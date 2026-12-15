@@ -27,7 +27,7 @@ makedepends=(
 )
 source=(
     "libgui-wayland::git+https://github.com/jmalcolm137/libgui-wayland.git#commit=cf32b35f5e98a32f64e9f2b2f52021885700c1c9"
-    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#commit=c0b84a3cf9d05724608667664a72ba94347056ef"
+    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#commit=81a5396ae9c49941ddb21e63989d85c6c5387d9b"
 )
 sha256sums=('SKIP' 'SKIP')
 
