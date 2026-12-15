@@ -30,7 +30,7 @@ child_pid=""
 stopping=0
 
 # shellcheck disable=SC2064
-trap 'stopping=1; if [[ -n "$child_pid" ]]; then kill -TERM "$child_pid" 2>/dev/null || true; fi; exit 0' TERM INT
+trap 'stopping=1; if [[ -n "$child_pid" ]]; then kill -TERM "$child_pid" 2>/dev/null || true; for _ in $(seq 1 20); do kill -0 "$child_pid" 2>/dev/null || break; sleep 0.05; done; kill -KILL "$child_pid" 2>/dev/null || true; wait "$child_pid" 2>/dev/null || true; fi; exit 0' TERM INT
 
 restarts=0
 while :; do
