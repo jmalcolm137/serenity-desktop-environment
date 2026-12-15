@@ -24,10 +24,12 @@ permissions:
     contents: read
     packages: write
 
-# Queue overlapping image builds rather than racing on :latest and :buildcache.
+# Cancel an obsolete in-progress image build when a newer revision arrives;
+# the newer build pushes :latest when it completes, so racing is avoided and a
+# stale build cannot delay a fix for hours.
 concurrency:
     group: ci-image
-    cancel-in-progress: false
+    cancel-in-progress: true
 
 env:
     IMAGE: ghcr.io/${{ github.repository_owner }}/sde-ci
