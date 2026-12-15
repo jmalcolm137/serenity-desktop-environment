@@ -61,7 +61,9 @@
 
 #include <ctime>
 #include <errno.h>
-#include <execinfo.h>
+#if defined(__GLIBC__)
+#    include <execinfo.h>
+#endif
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -509,10 +511,11 @@ static ErrorOr<void> initialize_gfx()
 }
 
 // R6/N8 crash-dump policy. A fatal signal appends a short report (including a
-// backtrace) to $SDE_CRASH_LOG (default: the state dir's WindowServer-crash.log)
-// and then re-raises, so the supervisor restarts the session and we still have a
-// diagnostic. The handler only uses async-signal-safe calls (write/backtrace_
-// symbols_fd) and never swallows the crash.
+// backtrace where the libc provides one) to $SDE_CRASH_LOG (default: the state
+// dir's WindowServer-crash.log) and then re-raises, so the supervisor restarts
+// the session and we still have a diagnostic. The log fd is opened before any
+// crash, and the handler itself only uses async-signal-safe calls (write, kill,
+// close); backtrace_symbols_fd is a best-effort glibc extension.
 static ByteString s_crash_log_path;
 
 static int s_crash_log_fd { -1 };
@@ -528,36 +531,37 @@ static void crash_write(char const* data, size_t length)
     }
 }
 
+template<size_t N>
+static void crash_write_literal(char const (&text)[N])
+{
+    crash_write(text, N - 1);
+}
+
 static void fatal_signal_handler(int signal_number)
 {
-    char const* name = "signal";
-    switch (signal_number) {
-    case SIGSEGV: name = "SIGSEGV"; break;
-    case SIGABRT: name = "SIGABRT"; break;
-    case SIGBUS: name = "SIGBUS"; break;
-    case SIGILL: name = "SIGILL"; break;
-    case SIGFPE: name = "SIGFPE"; break;
-    default: break;
-    }
-    // open(2) is async-signal-safe, so the log file is created lazily (a normal
-    // exit never leaves an empty crash log behind).
-    s_crash_log_fd = ::open(s_crash_log_path.characters(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (s_crash_log_fd >= 0) {
-        char const* header = "\nWindowServer: crashed with ";
-        crash_write(header, strlen(header));
-        crash_write(name, strlen(name));
-        char const* suffix = " (backtrace follows)\n";
-        crash_write(suffix, strlen(suffix));
+        crash_write_literal("\nWindowServer: crashed with ");
+        switch (signal_number) {
+        case SIGSEGV: crash_write_literal("SIGSEGV"); break;
+        case SIGABRT: crash_write_literal("SIGABRT"); break;
+        case SIGBUS: crash_write_literal("SIGBUS"); break;
+        case SIGILL: crash_write_literal("SIGILL"); break;
+        case SIGFPE: crash_write_literal("SIGFPE"); break;
+        default: crash_write_literal("signal"); break;
+        }
+#if defined(__GLIBC__)
+        crash_write_literal(" (backtrace follows)\n");
         void* frames[64];
         int frame_count = backtrace(frames, 64);
         backtrace_symbols_fd(frames, frame_count, s_crash_log_fd);
-        ::close(s_crash_log_fd);
-        s_crash_log_fd = -1;
+#else
+        crash_write_literal(" (backtrace unavailable on this libc)\n");
+#endif
     }
-    // Restore the default action and re-raise, so the process still dies with the
-    // signal (the supervisor sees a non-zero exit and restarts).
-    signal(signal_number, SIG_DFL);
-    raise(signal_number);
+    // SA_RESETHAND restored the default action when this handler was entered.
+    // Re-raise with kill() so the process still dies with the signal and the
+    // supervisor sees a non-zero exit.
+    ::kill(::getpid(), signal_number);
 }
 
 static void install_crash_report_handler()
@@ -567,11 +571,12 @@ static void install_crash_report_handler()
     else
         s_crash_log_path = ByteString::formatted("{}/WindowServer-crash.log", Config::state_directory());
     if (auto directory = LexicalPath(s_crash_log_path).dirname().to_byte_string(); !directory.is_empty())
-        (void)Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes);
+        (void)Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes, 0700);
+    s_crash_log_fd = ::open(s_crash_log_path.characters(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
     struct sigaction action { };
     action.sa_handler = fatal_signal_handler;
     sigemptyset(&action.sa_mask);
-    action.sa_flags = 0;
+    action.sa_flags = SA_RESETHAND;
     for (int signal_number : { SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE })
         sigaction(signal_number, &action, nullptr);
 }

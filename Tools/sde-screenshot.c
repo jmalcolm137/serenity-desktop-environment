@@ -29,6 +29,7 @@ static int s_height = 0;
 static uint32_t s_format = 0;
 static uint32_t s_stride = 0;
 static int s_done = 0;
+static bool s_failed = false;
 static char const* s_out_path = NULL;
 
 static void buffer_handle_buffer(void* data, struct zwlr_screencopy_frame_v1* frame, uint32_t format, uint32_t width, uint32_t height, uint32_t stride)
@@ -70,7 +71,10 @@ static void buffer_handle_ready(void*, struct zwlr_screencopy_frame_v1* frame, u
 {
     (void)tv_sec_hi; (void)tv_sec_lo; (void)tv_nsec;
     FILE* f = fopen(s_out_path, "wb");
-    if (f) {
+    if (!f) {
+        fprintf(stderr, "sde-screenshot: cannot write '%s'\n", s_out_path);
+        s_failed = true;
+    } else {
         // wl_shm formats differ in both channel order and pixel size. The
         // compositor may hand back a 32-bit format (XRGB/ARGB = B,G,R,X in
         // memory; XBGR/ABGR = R,G,B,X), a 24-bit one (BGR888/RGB888), or 16-bit
@@ -133,7 +137,10 @@ static void buffer_handle_ready(void*, struct zwlr_screencopy_frame_v1* frame, u
                 }
             }
         }
-        fclose(f);
+        if (ferror(f))
+            s_failed = true;
+        if (fclose(f) != 0)
+            s_failed = true;
     }
     s_done = 1;
     zwlr_screencopy_frame_v1_destroy(frame);
@@ -141,6 +148,7 @@ static void buffer_handle_ready(void*, struct zwlr_screencopy_frame_v1* frame, u
 static void buffer_handle_failed(void*, struct zwlr_screencopy_frame_v1* frame)
 {
     zwlr_screencopy_frame_v1_destroy(frame);
+    s_failed = true;
     s_done = 1;
 }
 static void buffer_handle_damage(void*, struct zwlr_screencopy_frame_v1*, uint32_t, uint32_t, uint32_t, uint32_t) { }
@@ -195,5 +203,5 @@ int main(int argc, char** argv)
 
     while (!s_done && wl_display_dispatch(display) != -1) { }
     wl_display_disconnect(display);
-    return s_done ? 0 : 1;
+    return (s_done && !s_failed) ? 0 : 1;
 }
