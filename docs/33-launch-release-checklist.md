@@ -1,6 +1,12 @@
 # SDE v0.1.0 Release Checklist
 
-**Status:** released · **Owner:** release maintainer · **Last updated:** 2026-10-24
+**Status:** archived historical release record · **Owner:** release maintainer · **Last updated:** 2026-10-24
+
+> Current distribution metadata and package pins live in
+> [`Meta/release-manifest.json`](../Meta/release-manifest.json) and
+> [`README.md`](../README.md). This file records the evidence for the first
+> public SDE release only; Halcyon is now the primary distribution and the Arch
+> v0.1.0 packages are optional/legacy.
 
 This checklist records the evidence for the first public SDE release. The
 release is intentionally limited to Arch Linux x86_64 and is marked experimental.

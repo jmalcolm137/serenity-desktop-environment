@@ -22,9 +22,33 @@ The stack is split across a small family of repositories:
 | [`jmalcolm137/libgui-wayland`](https://github.com/jmalcolm137/libgui-wayland) | **LibWindowServer**: runs unmodified Serenity `LibGUI`/`LibGfx` apps natively on Wayland by implementing the WindowServer protocol in-process. |
 | **this repo** | The **system side**: `WindowServer` (a [reasonably complete](docs/23-wayland-protocols.md) wlroots-based Wayland compositor) and the session that runs the **unmodified SerenityOS shell apps** (Taskbar, applets, Desktop, Settings) as Wayland clients, plus services/settings and the integration that turns LibWindowServer-powered apps into a coherent desktop session. |
 
-## Running
+## Distribution and running
 
-### Arch Linux packages
+The current supported distribution is **Halcyon Linux** (packages `serenity-lagom`,
+`serenity-desktop` and `serenity-apps` built from the `halcyon-extra/serenity-lagom`
+recipe in [`cports`](https://github.com/jmalcolm137/cports)). Arch Linux packages
+from the `v0.1.0` release remain available as an **optional legacy** path. All
+package pins live in [`Meta/release-manifest.json`](Meta/release-manifest.json) and
+are checked by `scripts/check-release-pins.sh`; the CI framework pin is
+[`Meta/framework-revision`](Meta/framework-revision).
+
+### Halcyon Linux (primary)
+
+Enable the Halcyon `halcyon-extra` repository (or build the package from the
+[cports](https://github.com/jmalcolm137/cports) tree with `cbuild`), then install:
+
+```sh
+sudo apk add serenity-desktop
+```
+
+This pulls in `serenity-lagom` (the LibWindowServer/Lagom framework and
+applications) and `serenity-apps` (the SerenityOS applications). The package
+installs the session entry, portal configuration and `sde-session` launcher;
+choose **Serenity Desktop Environment** at the login screen (or use a display
+manager such as SDDM with `plasma-*`/other sessions as an escape hatch).
+For a source checkout, see [Build from source](#build-from-source) below.
+
+### Arch Linux (optional legacy v0.1.0 packages)
 
 Download both packages and `SHA256SUMS` from the
 [v0.1.0 release](https://github.com/jmalcolm137/serenity-desktop-environment/releases/tag/v0.1.0).
@@ -37,7 +61,10 @@ sudo pacman -U serenity-lagom-git-0.1.0-1-x86_64.pkg.tar.zst
 sudo pacman -U serenity-desktop-environment-git-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
-Install a display manager such as SDDM if you do not already have one:
+The legacy packages are not rebuilt from current main; the AUR recipes under
+[`Meta/packaging/aur`](Meta/packaging/aur) are kept pin-aligned with
+`Meta/release-manifest.json` for local `makepkg` builds. Install a display
+manager such as SDDM if you do not already have one:
 
 ```sh
 sudo pacman -S --needed sddm
@@ -46,6 +73,11 @@ sudo systemctl enable --now sddm
 
 Log out, choose **Serenity Desktop Environment** at the login screen, and log
 back in. The session package includes XWayland support.
+
+Known limitations and troubleshooting: [`docs/04-known-gaps.md`](docs/04-known-gaps.md),
+[`docs/SDE-User-Manual.pdf`](docs/SDE-User-Manual.pdf) and
+[`docs/33-launch-release-checklist.md`](docs/33-launch-release-checklist.md)
+(the historical v0.1.0 archive).
 
 ### Build from source
 
@@ -84,9 +116,13 @@ The [SDE Accessibility Guide](docs/SDE-Accessibility-Guide.pdf) covers the acces
 Use [GitHub Issues](https://github.com/jmalcolm137/serenity-desktop-environment/issues)
 and include:
 
-- the output of `pacman -Q serenity-desktop-environment-git serenity-lagom-git`
+- your distribution and package versions: `apk info -v serenity-desktop serenity-lagom`
+  on Halcyon, or `pacman -Q serenity-desktop-environment-git serenity-lagom-git` on
+  legacy Arch packages
+- the commit in [`Meta/release-manifest.json`](Meta/release-manifest.json) for your build
 - your GPU and whether you are using DRM/KMS or the headless backend
-- the relevant part of `~/.local/state/sde/session.log`
+- the relevant part of your session log (`~/.local/state/sde/session.log` or the
+  `SDE_SESSION_LOG` path)
 - whether the problem also happens with `SDE_SAFE_MODE=1`
 
 ## Relationship

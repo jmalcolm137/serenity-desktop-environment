@@ -1,9 +1,16 @@
 # Native Session & AUR Packaging Plan
 
-**Status:** Draft v0.1 · **Date:** 2026-10-10
+**Status:** historical plan (Arch/AUR v0.1.0) · **Date:** 2026-10-10
 **Related:** [`11-r4-implementation-plan.md`](11-r4-implementation-plan.md) · [`12-r4.3-portable-session-integration.md`](12-r4.3-portable-session-integration.md) · [`08-compositor-gaps.md`](08-compositor-gaps.md) §1 · [`04-known-gaps.md`](04-known-gaps.md)
 
-This document plans how to run SDE **natively** (DRM/KMS + libinput, no host
+> Current packaging: Halcyon is the primary distribution (`serenity-lagom`,
+> `serenity-desktop`, `serenity-apps` in `cports`), with Arch `Meta/packaging/aur`
+> recipes kept as an optional legacy path. Pins are recorded in
+> [`Meta/release-manifest.json`](../Meta/release-manifest.json) and validated by
+> `scripts/check-release-pins.sh`. This document remains as the design history of
+> the native session and AUR packaging split.
+
+This document planned how to run SDE **natively** (DRM/KMS + libinput, no host
 compositor underneath) and how to **package it for Arch/EndeavourOS (AUR)** so a
 display manager lists it as a session. The **session entry + installer** (§6), the
 **private-prefix install layout** (§6) and the split AUR package set (§3–§5, §9;

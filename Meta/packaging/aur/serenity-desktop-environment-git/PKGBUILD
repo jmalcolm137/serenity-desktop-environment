@@ -3,9 +3,11 @@
 # The compositor, services and session half of the split. It builds against the
 # framework package (serenity-lagom-git) with SDE_PREBUILT_FRAMEWORK=ON, and
 # installs only its own binaries/scripts; the framework package owns bin/lib/share.
+#
+# Source pins must match Meta/release-manifest.json (scripts/check-release-pins.sh).
 
 pkgname=serenity-desktop-environment-git
-pkgver=r578.751efc9
+pkgver=r805.513582b
 pkgrel=1
 pkgdesc="The SerenityOS desktop experience on Wayland (compositor, shell and services)"
 arch=('x86_64')
@@ -27,7 +29,7 @@ makedepends=(
     libpulse zip unzip patchelf
 )
 source=(
-    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#tag=v0.1.0"
+    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#commit=513582bf1136814a28c10e160aa08561be62bc1f"
 )
 sha256sums=('SKIP')
 

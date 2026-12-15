@@ -1,0 +1,34 @@
+{
+    "format": 1,
+    "release": "0.1.0",
+    "distribution": {
+        "primary": "halcyon",
+        "legacy": "arch"
+    },
+    "revisions": {
+        "serenity_desktop_environment": "513582bf1136814a28c10e160aa08561be62bc1f",
+        "libgui_wayland": "cf32b35f5e98a32f64e9f2b2f52021885700c1c9",
+        "serenity": "38aac4d0d986a9cf94f43515545388c969fa57a5",
+        "serenity_upstream_base": "55f18fb598df277234fb96864ce47b92171f124a"
+    },
+    "wlroots": {
+        "version": "0.20.2"
+    },
+    "packages": {
+        "halcyon": {
+            "template": "halcyon-extra/serenity-lagom/template.py",
+            "package": "serenity-lagom",
+            "split_packages": [
+                "serenity-desktop",
+                "serenity-apps"
+            ]
+        },
+        "arch_legacy": {
+            "recipes": [
+                "Meta/packaging/aur/serenity-lagom-git/PKGBUILD",
+                "Meta/packaging/aur/serenity-desktop-environment-git/PKGBUILD"
+            ],
+            "release": "v0.1.0"
+        }
+    }
+}

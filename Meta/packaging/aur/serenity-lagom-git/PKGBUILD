@@ -4,6 +4,8 @@
 # libraries, the SerenityOS applications (with the SDE's patches), resources and
 # the headers/generated headers/source the compositor's build needs. The SDE
 # package builds against this prefix with SDE_PREBUILT_FRAMEWORK=ON.
+#
+# Source pins must match Meta/release-manifest.json (scripts/check-release-pins.sh).
 
 pkgname=serenity-lagom-git
 pkgver=0.1.0
@@ -24,8 +26,8 @@ makedepends=(
     libpulse zip unzip
 )
 source=(
-    "libgui-wayland::git+https://github.com/jmalcolm137/libgui-wayland.git#commit=40112fc0ba551122f55f9c7529b4f3e4c8af9735"
-    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#tag=v0.1.0"
+    "libgui-wayland::git+https://github.com/jmalcolm137/libgui-wayland.git#commit=cf32b35f5e98a32f64e9f2b2f52021885700c1c9"
+    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#commit=513582bf1136814a28c10e160aa08561be62bc1f"
 )
 sha256sums=('SKIP' 'SKIP')
 
