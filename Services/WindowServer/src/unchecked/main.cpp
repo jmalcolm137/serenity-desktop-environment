@@ -424,7 +424,7 @@ static void spawn_startup_command(StringView command)
         // `&`-separated piece as the foreground job of its own shell. The pieces
         // themselves are split by StartupCommand; the shell is what makes the
         // individual command's syntax work.
-        auto piece_string = piece.to_byte_string();
+        auto const& piece_string = piece;
         pid_t intermediate = fork();
         if (intermediate < 0) {
             warnln("WindowServer: could not fork startup command '{}': {}", piece, strerror(errno));
