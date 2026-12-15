@@ -421,6 +421,19 @@ run_autostart() {
     done
 }
 
+# Application ids in the restore record are untrusted (chosen by clients). They
+# must be one safe filename component; restore only launches an executable from
+# the session app directory and never resolves an arbitrary id through PATH.
+valid_session_app_id() {
+    local id="$1"
+    [ -n "$id" ] && [ "${#id}" -le 255 ] || return 1
+    [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || return 1
+    case "$id" in
+        *..*|*.) return 1 ;;
+    esac
+    return 0
+}
+
 # Relaunch the applications that had a window when the compositor last ran (R4.2
 # "full session restore"). The list is the compositor's live record, so an app the
 # user closed is not restored; one that is no longer installed is skipped.
@@ -431,10 +444,12 @@ run_restore() {
     while IFS= read -r id || [ -n "$id" ]; do
         [ -n "$id" ] || continue
         case " $SHELL_APPS " in *" $id "*) continue ;; esac
-        if [ -x "$APP_BIN/$id" ]; then
+        if ! valid_session_app_id "$id"; then
+            echo "SDE session: session restore: ignoring invalid app id" >&2
+            continue
+        fi
+        if [ -f "$APP_BIN/$id" ] && [ -x "$APP_BIN/$id" ]; then
             bin="$APP_BIN/$id"
-        elif command -v "$id" >/dev/null 2>&1; then
-            bin="$id"
         else
             echo "SDE session: session restore: '$id' is no longer available" >&2
             continue

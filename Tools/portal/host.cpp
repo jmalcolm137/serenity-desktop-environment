@@ -103,7 +103,7 @@ ByteString runtime_dir()
     return fallback;
 }
 
-ByteString state_file(StringView name)
+static ByteString state_base_dir()
 {
     ByteString base;
     if (auto state = environment("SDE_STATE_DIR"sv); state.has_value() && !state->is_empty())
@@ -120,9 +120,57 @@ ByteString state_file(StringView name)
     }
     if (!ensure_private_directory(base))
         return {};
-    if (name.is_empty() || name.contains('/') || name.contains(".."sv))
+    return base;
+}
+
+static bool safe_component(StringView name)
+{
+    if (name.is_empty() || name.length() > 255 || name == "."sv || name == ".."sv)
+        return false;
+    if (name.contains(".."sv))
+        return false;
+    for (unsigned char character : name) {
+        if (character == '/' || character == '\\' || character < 0x20 || character == 0x7f)
+            return false;
+    }
+    return true;
+}
+
+ByteString state_directory(StringView name)
+{
+    auto base = state_base_dir();
+    if (base.is_empty() || !safe_component(name))
+        return {};
+    auto path = ByteString::formatted("{}/{}", base, name);
+    if (!ensure_private_directory(path))
+        return {};
+    return path;
+}
+
+ByteString state_file(StringView name)
+{
+    auto base = state_base_dir();
+    if (base.is_empty() || !safe_component(name))
         return {};
     return ByteString::formatted("{}/{}", base, name);
+}
+
+bool valid_app_id(StringView app_id)
+{
+    if (app_id.is_empty() || app_id.length() > 255)
+        return false;
+    if (app_id[0] == '.' || app_id[app_id.length() - 1] == '.')
+        return false;
+    if (app_id.contains(".."sv))
+        return false;
+    for (unsigned char character : app_id) {
+        bool const alpha_numeric = (character >= 'a' && character <= 'z')
+            || (character >= 'A' && character <= 'Z')
+            || (character >= '0' && character <= '9');
+        if (!alpha_numeric && character != '.' && character != '_' && character != '-' && character != '+')
+            return false;
+    }
+    return true;
 }
 
 ErrorOr<Optional<ByteString>> run_command(Vector<ByteString> const& arguments, bool capture_stdout)

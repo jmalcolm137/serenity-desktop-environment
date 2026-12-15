@@ -169,6 +169,30 @@ if [ "$STORE_OK" -eq 1 ]; then
     check "org.sde.Legacy" "$(store_lookup usb usb:9-9)"
 fi
 
+echo "=== invalid app ids are rejected ==="
+CASE=bad-id
+start_portal SDE_PORTAL_USB=allow
+bad_id="$(call $IFACE.AcquireDevices /h "" "../escape" "$DEVICES" "{}" || true)"
+stop_portal
+check "InvalidArgs" "$bad_id"
+
+echo "=== the legacy flat-file fallback refuses symlinks ==="
+CASE=legacy-symlink
+rm -f "$RUNTIME/usb-permissions"
+printf 'SENTINEL\n' > "$RUNTIME/usb-legacy-target"
+ln -s usb-legacy-target "$RUNTIME/usb-permissions"
+printf '0' > "$ANSWER_FILE"
+start_portal SDE_PORTAL_ACCESS_DIALOG="$ACCESS_DIALOG" SDE_PORTAL_USB=ask
+call $IFACE.AcquireDevices /h "" "org.sde.Symlink" "[('usb:5-1', {}, {})]" "{}" >/dev/null
+stop_portal
+if [[ "$(cat "$RUNTIME/usb-legacy-target")" == "SENTINEL" && -L "$RUNTIME/usb-permissions" ]]; then
+    echo "  ok: the legacy permission file was not written through a symlink"
+else
+    echo "  FAIL: the legacy permission file followed a symlink"
+    fail=1
+fi
+rm -f "$RUNTIME/usb-permissions" "$RUNTIME/usb-legacy-target"
+
 echo "=== ask without a dialog refuses (no way to prompt) ==="
 CASE=ask-nodialog
 start_portal SDE_PORTAL_USB=ask

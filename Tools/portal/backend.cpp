@@ -40,6 +40,7 @@
 #include <LibMain/Main.h>
 
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <pwd.h>
@@ -688,6 +689,17 @@ Optional<Portal::Value> generic_version_property(StringView property, u32 versio
 
 // --- FileChooser ------------------------------------------------------------
 
+bool valid_filename_component(StringView name)
+{
+    if (name.is_empty() || name.length() > 255 || name == "."sv || name == ".."sv)
+        return false;
+    for (unsigned char character : name) {
+        if (character == '/' || character == '\\' || character == '\0' || character < 0x20 || character == 0x7f)
+            return false;
+    }
+    return true;
+}
+
 void handle_filechooser(Portal::MethodCall& call)
 {
     Portal::Dictionary results;
@@ -716,10 +728,18 @@ void handle_filechooser(Portal::MethodCall& call)
         current_name = files->container().first().as_string();
 
     // Copy the SaveFiles names: the continuation outlives the call's arguments.
+    // Every name must be a single path component: the reply builds the other
+    // URIs by joining these names onto the chosen directory.
     Vector<ByteString> save_files_names;
     if (is_save_files && files) {
-        for (auto const& name : files->container())
-            save_files_names.append(name.as_string());
+        for (auto const& name : files->container()) {
+            auto const& string = name.as_string();
+            if (!valid_filename_component(string)) {
+                call.reply_error(Portal::ErrorName::InvalidArgs, "SaveFiles names must be single path components"sv);
+                return;
+            }
+            save_files_names.append(string);
+        }
     }
 
     auto chooser = environment("SDE_PORTAL_FILE_CHOOSER"sv);
@@ -751,9 +771,22 @@ void handle_filechooser(Portal::MethodCall& call)
             // SaveFiles: the remaining files are placed next to the chosen one.
             if (is_save_files && !save_files_names.is_empty()) {
                 auto separator = path.find_last('/');
-                auto directory_path = separator.has_value() ? path.substring(0, separator.value()) : ByteString { "." };
-                for (size_t i = 1; i < save_files_names.size(); ++i)
-                    uris.append(Portal::Value::make_string(filename_to_uri(ByteString::formatted("{}/{}", directory_path, save_files_names[i]))));
+                ByteString directory_path;
+                if (!separator.has_value())
+                    directory_path = "."sv;
+                else if (separator.value() == 0)
+                    directory_path = "/"sv;
+                else
+                    directory_path = path.substring(0, separator.value());
+                for (size_t i = 1; i < save_files_names.size(); ++i) {
+                    auto const& name = save_files_names[i];
+                    if (!valid_filename_component(name))
+                        continue;
+                    auto candidate = directory_path == "/"sv
+                        ? ByteString::formatted("/{}", name)
+                        : ByteString::formatted("{}/{}", directory_path, name);
+                    uris.append(Portal::Value::make_string(filename_to_uri(candidate)));
+                }
             }
             results.append(Portal::Value::Entry { "uris", Portal::Value::make_array(move(uris), "s"sv) });
             response = response_success;
@@ -1163,17 +1196,58 @@ void handle_wallpaper(Portal::MethodCall& call)
 }
 
 // --- Secret -----------------------------------------------------------------
+// Each app's 64-byte secret is kept in a 0600 regular file under a 0700
+// `secrets/` directory in the state directory. This backend does not depend on
+// a system keyring, so the secret is plaintext at rest in the user's private
+// session state; opens use O_NOFOLLOW and verify regular-file/owner metadata.
 
-ByteString sanitized_app_id(StringView app_id)
+bool read_secret_file(ByteString const& path, Array<u8, 64>& secret)
 {
-    StringBuilder result;
-    for (auto character : app_id.is_empty() ? "default"sv : app_id) {
-        if (character == '/' || character == '\\')
-            result.append('_');
-        else
-            result.append(character);
+    int fd = ::open(path.characters(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+        return false;
+    struct stat status {};
+    if (::fstat(fd, &status) != 0 || !S_ISREG(status.st_mode) || status.st_uid != getuid() || status.st_nlink != 1) {
+        ::close(fd);
+        return false;
     }
-    return result.to_byte_string();
+    size_t offset = 0;
+    while (offset < secret.size()) {
+        ssize_t count = ::read(fd, secret.data() + offset, secret.size() - offset);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0)
+            break;
+        offset += static_cast<size_t>(count);
+    }
+    ::close(fd);
+    return offset == secret.size();
+}
+
+bool write_secret_file(ByteString const& path, Array<u8, 64> const& secret)
+{
+    int fd = ::open(path.characters(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0 && errno == EEXIST)
+        fd = ::open(path.characters(), O_WRONLY | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0)
+        return false;
+    struct stat status {};
+    if (::fstat(fd, &status) != 0 || !S_ISREG(status.st_mode) || status.st_uid != getuid() || status.st_nlink != 1 || ::fchmod(fd, 0600) != 0) {
+        ::close(fd);
+        return false;
+    }
+    size_t offset = 0;
+    while (offset < secret.size()) {
+        ssize_t count = ::write(fd, secret.data() + offset, secret.size() - offset);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0) {
+            ::close(fd);
+            return false;
+        }
+        offset += static_cast<size_t>(count);
+    }
+    return ::close(fd) == 0;
 }
 
 void handle_secret(Portal::MethodCall& call)
@@ -1183,24 +1257,20 @@ void handle_secret(Portal::MethodCall& call)
         return;
     }
     auto app_id = call.string_argument(1);
-    auto name = sanitized_app_id(app_id);
-    auto dir = state_file("secrets"sv);
+    ByteString name = app_id.is_empty() ? ByteString { "default" } : app_id;
+    if (!Portal::valid_app_id(name)) {
+        call.reply_error(Portal::ErrorName::InvalidArgs, "invalid app id"sv);
+        return;
+    }
+    auto dir = Portal::state_directory("secrets"sv);
     if (dir.is_empty()) {
         call.reply_response(response_other_error, {});
         return;
     }
-    (void)Core::System::mkdir(dir, 0700);
-    (void)::chmod(dir.characters(), 0700);
     auto path = ByteString::formatted("{}/{}", dir, name);
 
     Array<u8, 64> secret {};
-    bool have_secret = false;
-    if (auto file = Core::File::open(path, Core::File::OpenMode::Read); !file.is_error()) {
-        if (auto contents = file.value()->read_until_eof(); !contents.is_error() && contents.value().size() == secret.size()) {
-            memcpy(secret.data(), contents.value().data(), secret.size());
-            have_secret = true;
-        }
-    }
+    bool have_secret = read_secret_file(path, secret);
     if (!have_secret) {
         // Read exactly 64 bytes from /dev/urandom (it never reaches EOF), with
         // AK's PRNG as the fallback.
@@ -1215,8 +1285,10 @@ void handle_secret(Portal::MethodCall& call)
         }
         while (filled < secret.size())
             secret[filled++] = static_cast<u8>(get_random_uniform(256));
-        if (auto file = Core::File::open(path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate); !file.is_error())
-            (void)file.value()->write_until_depleted(secret.span());
+        if (!write_secret_file(path, secret)) {
+            call.reply_response(response_other_error, {});
+            return;
+        }
     }
 
     Portal::Value::Container bytes;

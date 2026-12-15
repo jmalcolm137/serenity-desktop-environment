@@ -31,9 +31,19 @@ void ensure_session_environment();
 // $XDG_RUNTIME_DIR (or /tmp when the session has none).
 ByteString runtime_dir();
 
+// A private subdirectory in the portal's state directory (validated: one safe
+// filename component, created 0700, never through a symlink). Empty on failure.
+ByteString state_directory(StringView name);
+
 // A file in the portal's state directory: SDE_STATE_DIR, else
 // $XDG_CONFIG_HOME/sde, else $HOME/.config/sde. The directory is created.
 ByteString state_file(StringView name);
+
+// Application ids are data-plane keys and file names (secrets, USB grants,
+// session restore). Accept only a non-empty, bounded, single path component:
+// ASCII alphanumerics plus '.', '_', '-', '+' with no leading/trailing dot, no
+// ".." component, no separators and no control characters.
+bool valid_app_id(StringView app_id);
 
 // Run a command, optionally capturing its (trimmed) stdout.
 ErrorOr<Optional<ByteString>> run_command(Vector<ByteString> const& arguments, bool capture_stdout);

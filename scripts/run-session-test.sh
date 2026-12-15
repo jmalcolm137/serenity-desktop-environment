@@ -668,6 +668,25 @@ check "restoring Terminal" "$RUNTIME/session-l.log"
 check_file "$RUNTIME/restored-terminal-l"
 check_absent_file "$RUNTIME/restored-shell-app-l"
 
+# Restore entries are untrusted app ids: reject path traversal/malformed ids and
+# never resolve arbitrary ids through PATH.
+mkdir -p "$RUNTIME/bin-m"
+printf 'TextEditor\n../../bin/sh\nsh\nfoo bar\n.\n..\n' > "$RUNTIME/session-apps-m"
+env SDE_SESSION_COMPOSITOR="sleep 0.5" \
+    SDE_SESSION_APP_BIN_DIR="$RUNTIME/bin-m" \
+    SDE_SESSION_RESTORE_FILE="$RUNTIME/session-apps-m" \
+    SDE_SESSION_AUTOSTART=0 \
+    SDE_SESSION_RESTART_DELAY=0 \
+    "$SDE" > "$RUNTIME/session-m.log" 2>&1 || true
+check "ignoring invalid app id" "$RUNTIME/session-m.log"
+check "'sh' is no longer available" "$RUNTIME/session-m.log"
+if grep -qF "restoring ../" "$RUNTIME/session-m.log" || grep -qF "restoring sh" "$RUNTIME/session-m.log"; then
+    echo "FAIL: unsafe restore entry was launched"
+    fail=1
+else
+    echo "ok: unsafe restore entries were skipped"
+fi
+
 if [ "$fail" -ne 0 ]; then
     echo "==> session test FAILED"
     exit 1

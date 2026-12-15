@@ -205,6 +205,14 @@ check "uint32 0" "$savefiles"
 check "uris" "$savefiles"
 check "picked.txt" "$savefiles"
 check "second.txt" "$savefiles"
+bad_savefiles="$(call org.freedesktop.impl.portal.FileChooser.SaveFiles /h app "" "Save" "{}" "['first.txt', '../escape.txt']" || true)"
+check "InvalidArgs" "$bad_savefiles"
+if grep -qF 'escape.txt' <<<"$bad_savefiles" && ! grep -qF 'InvalidArgs' <<<"$bad_savefiles"; then
+    echo "  FAIL: SaveFiles accepted a path-traversal name"
+    fail=1
+else
+    echo "  ok: SaveFiles rejects path-traversal names"
+fi
 
 echo "=== Print ==="
 print_result="$(call org.freedesktop.impl.portal.Print.PreparePrint /h app "" "Doc" "{}" "{}" "{}")"
@@ -273,6 +281,36 @@ for mode in deny malformed diagnostics crash empty; do
 done
 rm -f "$RUNTIME/access-mode"
 check "uint32 0" "$(call org.freedesktop.impl.portal.Secret.RetrieveSecret /h app "{}")"
+bad_secret="$(call org.freedesktop.impl.portal.Secret.RetrieveSecret /h "../escape" "{}" || true)"
+check "InvalidArgs" "$bad_secret"
+if [ ! -e "$RUNTIME/secrets/../escape" ] && [ ! -e "$RUNTIME/escape" ]; then
+    echo "  ok: invalid app id created no file"
+else
+    echo "  FAIL: an invalid Secret app id escaped the secrets directory"
+    fail=1
+fi
+if [[ -f "$RUNTIME/secrets/app" ]]; then
+    dir_mode="$(ls -ld "$RUNTIME/secrets" | awk '{print $1}')"
+    file_mode="$(ls -ld "$RUNTIME/secrets/app" | awk '{print $1}')"
+    if [[ "$dir_mode" == "drwx------" && "$file_mode" == "-rw-------" ]]; then
+        echo "  ok: secrets directory is 0700 and the secret file is 0600"
+    else
+        echo "  FAIL: secrets permissions are $dir_mode / $file_mode"
+        fail=1
+    fi
+else
+    echo "  FAIL: Secret did not create its file"
+    fail=1
+fi
+: > "$RUNTIME/secret-symlink-target"
+ln -s ../secret-symlink-target "$RUNTIME/secrets/app-symlink"
+symlink_secret="$(call org.freedesktop.impl.portal.Secret.RetrieveSecret /h app-symlink "{}" || true)"
+if [[ -L "$RUNTIME/secrets/app-symlink" && ! -s "$RUNTIME/secret-symlink-target" ]]; then
+    echo "  ok: Secret refuses to follow a symlink ($symlink_secret)"
+else
+    echo "  FAIL: Secret followed a symlink or overwrote the target"
+    fail=1
+fi
 # USB: the backend brokers device access (AcquireDevices). Its policy/prompt
 # behaviour has its own test (run-usb-portal-test.sh); here just check it is
 # served on the standard interface.

@@ -383,6 +383,24 @@ void on_toplevel_destroyed(Toplevel& toplevel)
     }
 }
 
+static bool valid_session_app_id(StringView app_id)
+{
+    if (app_id.is_empty() || app_id.length() > 255)
+        return false;
+    if (app_id[0] == '.' || app_id[app_id.length() - 1] == '.')
+        return false;
+    if (app_id.contains(".."sv))
+        return false;
+    for (unsigned char character : app_id) {
+        bool const alpha_numeric = (character >= 'a' && character <= 'z')
+            || (character >= 'A' && character <= 'Z')
+            || (character >= '0' && character <= '9');
+        if (!alpha_numeric && character != '.' && character != '_' && character != '-' && character != '+')
+            return false;
+    }
+    return true;
+}
+
 static ByteString running_apps_path()
 {
     if (auto const* dir = getenv("SDE_STATE_DIR"); dir && *dir)
@@ -409,7 +427,10 @@ void update_running_apps(Server& server)
         auto const* app_id = toplevel->xdg_toplevel->app_id;
         if (app_id == nullptr || *app_id == '\0')
             continue;
-        ByteString id { app_id };
+        StringView app_id_view { app_id, strlen(app_id) };
+        if (!valid_session_app_id(app_id_view))
+            continue;
+        ByteString id { app_id_view };
         if (!apps.contains_slow(id))
             apps.append(move(id));
     }

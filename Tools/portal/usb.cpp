@@ -37,6 +37,11 @@
 #include <AK/StringBuilder.h>
 #include <LibCore/File.h>
 
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 namespace {
 
 using Portal::HelperResult;
@@ -61,17 +66,110 @@ ByteString permissions_path()
     return Portal::state_file("usb-permissions"sv);
 }
 
-// The remembered grants, as "<app id>\t<device id>\t<writable>" lines.
+// The remembered grants, as "<app id>\t<device id>\t<writable>" lines. Fields
+// use percent escapes for tab/newline/CR/percent so an id can never forge or
+// split a record.
+ByteString escape_field(StringView value)
+{
+    StringBuilder escaped;
+    for (unsigned char character : value) {
+        if (character == '%')
+            escaped.append("%25"sv);
+        else if (character == '\t')
+            escaped.append("%09"sv);
+        else if (character == '\n')
+            escaped.append("%0A"sv);
+        else if (character == '\r')
+            escaped.append("%0D"sv);
+        else
+            escaped.append(static_cast<char>(character));
+    }
+    return escaped.to_byte_string();
+}
+
+ByteString unescape_field(StringView value)
+{
+    StringBuilder result;
+    auto hex_value = [](char character) -> int {
+        if (character >= '0' && character <= '9')
+            return character - '0';
+        if (character >= 'a' && character <= 'f')
+            return character - 'a' + 10;
+        if (character >= 'A' && character <= 'F')
+            return character - 'A' + 10;
+        return -1;
+    };
+    for (size_t i = 0; i < value.length(); ++i) {
+        if (value[i] == '%' && i + 2 < value.length()) {
+            int high = hex_value(value[i + 1]);
+            int low = hex_value(value[i + 2]);
+            if (high >= 0 && low >= 0) {
+                result.append(static_cast<char>((high << 4) | low));
+                i += 2;
+                continue;
+            }
+        }
+        result.append(value[i]);
+    }
+    return result.to_byte_string();
+}
+
 Optional<ByteString> read_permissions()
 {
-    auto file = Core::File::open(permissions_path(), Core::File::OpenMode::Read);
-    if (file.is_error())
+    auto path = permissions_path();
+    if (path.is_empty())
         return {};
-    auto contents = file.value()->read_until_eof();
-    if (contents.is_error())
+    int fd = ::open(path.characters(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
         return {};
-    auto bytes = contents.release_value();
-    return ByteString { StringView { reinterpret_cast<char const*>(bytes.data()), bytes.size() } };
+    struct stat status {};
+    if (::fstat(fd, &status) != 0 || !S_ISREG(status.st_mode) || status.st_uid != getuid()) {
+        ::close(fd);
+        return {};
+    }
+    StringBuilder contents;
+    char buffer[4096];
+    for (;;) {
+        ssize_t count = ::read(fd, buffer, sizeof(buffer));
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count < 0) {
+            ::close(fd);
+            return {};
+        }
+        if (count == 0)
+            break;
+        contents.append(StringView { buffer, static_cast<size_t>(count) });
+    }
+    ::close(fd);
+    return contents.to_byte_string();
+}
+
+bool write_permissions(ByteString const& contents)
+{
+    auto path = permissions_path();
+    if (path.is_empty())
+        return false;
+    int fd = ::open(path.characters(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0)
+        return false;
+    struct stat status {};
+    if (::fstat(fd, &status) != 0 || !S_ISREG(status.st_mode) || status.st_uid != getuid() || ::fchmod(fd, 0600) != 0) {
+        ::close(fd);
+        return false;
+    }
+    size_t offset = 0;
+    while (offset < contents.length()) {
+        ssize_t count = ::write(fd, contents.characters() + offset, contents.length() - offset);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0) {
+            ::close(fd);
+            return false;
+        }
+        offset += static_cast<size_t>(count);
+    }
+    return ::close(fd) == 0;
 }
 
 // --- the legacy flat-file store (the fallback when no permission store exists) ---
@@ -85,7 +183,7 @@ bool legacy_remembered_grant(StringView app_id, StringView device_id, bool& writ
         auto parts = line.split_view('\t');
         if (parts.size() != 3)
             continue;
-        if (parts[0] == app_id && parts[1] == device_id) {
+        if (unescape_field(parts[0]) == app_id && unescape_field(parts[1]) == device_id) {
             writable = parts[2] == "1"sv;
             return true;
         }
@@ -96,14 +194,11 @@ bool legacy_remembered_grant(StringView app_id, StringView device_id, bool& writ
 void legacy_remember_grant(StringView app_id, StringView device_id, bool writable)
 {
     ByteString existing = read_permissions().value_or(ByteString {});
-    auto line = ByteString::formatted("{}\t{}\t{}\n", app_id, device_id, writable ? 1 : 0);
+    auto line = ByteString::formatted("{}\t{}\t{}\n", escape_field(app_id), escape_field(device_id), writable ? 1 : 0);
     if (StringView { existing }.contains(line))
         return;
-    auto file = Core::File::open(permissions_path(), Core::File::OpenMode::Write | Core::File::OpenMode::Truncate);
-    if (file.is_error())
-        return;
-    (void)file.value()->write_until_depleted(existing);
-    (void)file.value()->write_until_depleted(line);
+    existing = ByteString::formatted("{}{}", existing, line);
+    (void)write_permissions(existing);
 }
 
 // --- the permission store, with the flat file as the fallback ----------------
@@ -176,6 +271,10 @@ void reply_acquire_devices(NonnullRefPtr<Portal::DeferredReply> reply, Vector<Re
 void handle_acquire_devices(Portal::MethodCall& call)
 {
     auto app_id = call.string_argument(2);
+    if (!Portal::valid_app_id(app_id)) {
+        call.reply_error(Portal::ErrorName::InvalidArgs, "invalid app id"sv);
+        return;
+    }
     auto const* devices_argument = call.argument(3);
 
     Vector<RequestedDevice> requested;
