@@ -23,6 +23,29 @@
 
 static struct wl_output* output;
 static struct zwlr_output_power_manager_v1* power_manager;
+static uint32_t requested_mode;
+static bool mode_acknowledged;
+static bool power_failed;
+
+static void power_mode(void* data, struct zwlr_output_power_v1* power, uint32_t mode)
+{
+    (void)data;
+    (void)power;
+    if (mode == requested_mode)
+        mode_acknowledged = true;
+}
+
+static void power_failed_event(void* data, struct zwlr_output_power_v1* power)
+{
+    (void)data;
+    (void)power;
+    power_failed = true;
+}
+
+static struct zwlr_output_power_v1_listener const power_listener = {
+    .mode = power_mode,
+    .failed = power_failed_event,
+};
 
 static void registry_global(void* data, struct wl_registry* registry, uint32_t name, char const* interface, uint32_t version)
 {
@@ -68,9 +91,21 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    requested_mode = on ? ZWLR_OUTPUT_POWER_V1_MODE_ON : ZWLR_OUTPUT_POWER_V1_MODE_OFF;
     struct zwlr_output_power_v1* power = zwlr_output_power_manager_v1_get_output_power(power_manager, output);
-    zwlr_output_power_v1_set_mode(power, on ? ZWLR_OUTPUT_POWER_V1_MODE_ON : ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+    zwlr_output_power_v1_add_listener(power, &power_listener, NULL);
     wl_display_roundtrip(display);
+    if (!power_failed && !mode_acknowledged) {
+        zwlr_output_power_v1_set_mode(power, requested_mode);
+        wl_display_roundtrip(display);
+    }
+    if (power_failed || !mode_acknowledged) {
+        fprintf(stderr, "sde-dpms: compositor did not accept output power mode %s\n", on ? "on" : "off");
+        zwlr_output_power_v1_destroy(power);
+        wl_display_disconnect(display);
+        return 1;
+    }
+    zwlr_output_power_v1_destroy(power);
     wl_display_disconnect(display);
     return 0;
 }

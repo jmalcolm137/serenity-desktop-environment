@@ -82,13 +82,30 @@ ErrorOr<void> spawn_detached(Vector<ByteString> const& argv, Optional<ByteString
     if (argv.is_empty())
         return Error::from_errno(EINVAL);
 
-    pid_t intermediate = ::fork();
-    if (intermediate < 0)
+    int error_pipe[2];
+    if (::pipe2(error_pipe, O_CLOEXEC) < 0)
         return Error::from_errno(errno);
+    int read_fd = error_pipe[0];
+    int write_fd = error_pipe[1];
+
+    pid_t intermediate = ::fork();
+    if (intermediate < 0) {
+        int const error = errno;
+        ::close(read_fd);
+        ::close(write_fd);
+        return Error::from_errno(error);
+    }
     if (intermediate == 0) {
+        ::close(read_fd);
         pid_t child = ::fork();
-        if (child != 0)
-            _exit(child < 0 ? 127 : 0);
+        if (child != 0) {
+            if (child < 0) {
+                int const error = errno;
+                (void)::write(write_fd, &error, sizeof(error));
+                _exit(127);
+            }
+            _exit(0);
+        }
 
         (void)::setsid();
         int devnull = ::open("/dev/null", O_RDWR | O_CLOEXEC);
@@ -108,8 +125,20 @@ ErrorOr<void> spawn_detached(Vector<ByteString> const& argv, Optional<ByteString
             c_argv.unchecked_append(const_cast<char*>(arg.characters()));
         c_argv.unchecked_append(nullptr);
         ::execvp(c_argv[0], c_argv.data());
+        int const error = errno;
+        (void)::write(write_fd, &error, sizeof(error));
         _exit(127);
     }
+
+    ::close(write_fd);
+    int child_error = 0;
+    ssize_t bytes = 0;
+    do {
+        bytes = ::read(read_fd, &child_error, sizeof(child_error));
+    } while (bytes < 0 && errno == EINTR);
+    ::close(read_fd);
+    if (bytes != static_cast<ssize_t>(sizeof(child_error)))
+        child_error = 0;
 
     int status = 0;
     while (::waitpid(intermediate, &status, 0) < 0) {
@@ -117,6 +146,8 @@ ErrorOr<void> spawn_detached(Vector<ByteString> const& argv, Optional<ByteString
             continue;
         return Error::from_errno(errno);
     }
+    if (child_error != 0)
+        return Error::from_errno(child_error);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
         return Error::from_string_literal("could not launch detached process");
     return {};

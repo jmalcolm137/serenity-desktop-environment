@@ -48,16 +48,17 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "dbus.h"
-#include "host.h"
-#include "global-shortcuts.h"
-#include "introspection.h"
-#include "input-capture.h"
 #include "clipboard.h"
+#include "dbus.h"
+#include "global-shortcuts.h"
+#include "host.h"
 #include "inhibit.h"
+#include "input-capture.h"
+#include "introspection.h"
 #include "remote-desktop.h"
 #include "screencast.h"
 #include "usb.h"
+#include <LibXDG/PortalPolicy.h>
 #include <LibXDG/Spawn.h>
 #include <LibXDG/Trash.h>
 #include <LibXDG/Validation.h>
@@ -438,17 +439,17 @@ void handle_appchooser(Portal::MethodCall& call)
     auto chooser = environment("SDE_PORTAL_APP_CHOOSER"sv);
     if (count > 0 && chooser.has_value() && !chooser->is_empty()) {
         auto arguments = Vector<ByteString> { chooser.value(), "-t", ByteString { "Choose an Application" }, "-c", joined.to_byte_string() };
-        call.run_helper(move(arguments), [reply_with](HelperResult result) mutable {
+        call.run_helper(move(arguments), [reply_with, count](HelperResult result) mutable {
             if (!result.succeeded()) {
                 reply_with({});
                 return;
             }
-            auto chosen = result.output->to_number<int>();
-            if (!chosen.has_value() || *chosen < 0) {
+            auto chosen = XDG::PortalPolicy::parse_choice_index(result.output.value(), count);
+            if (!chosen.has_value()) {
                 reply_with({});
                 return;
             }
-            reply_with(Optional<size_t> { static_cast<size_t>(*chosen) });
+            reply_with(chosen);
         });
         return;
     }
@@ -570,8 +571,12 @@ void handle_openuri(Portal::MethodCall& call)
     }
 
     bool opened = !uri.is_empty() && launch_uri(uri);
-    if (opened && materialized_path.has_value())
-        schedule_materialized_file_cleanup(materialized_path.release_value());
+    if (materialized_path.has_value()) {
+        if (opened)
+            schedule_materialized_file_cleanup(materialized_path.release_value());
+        else
+            (void)Core::System::unlink(materialized_path.value());
+    }
     call.reply_response(opened ? response_success : response_other_error, {});
 }
 

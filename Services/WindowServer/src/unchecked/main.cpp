@@ -63,15 +63,13 @@
 
 #include <ctime>
 #include <errno.h>
-#if defined(__GLIBC__)
-#    include <execinfo.h>
-#endif
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/wait.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "unchecked/Wlroots.h"
@@ -524,7 +522,7 @@ static ErrorOr<void> initialize_gfx()
 // dir's WindowServer-crash.log) and then re-raises, so the supervisor restarts
 // the session and we still have a diagnostic. The log fd is opened before any
 // crash, and the handler itself only uses async-signal-safe calls (write, kill,
-// close); backtrace_symbols_fd is a best-effort glibc extension.
+// getpid); no backtrace walk runs inside the signal handler.
 static ByteString s_crash_log_path;
 
 static int s_crash_log_fd { -1 };
@@ -558,14 +556,7 @@ static void fatal_signal_handler(int signal_number)
         case SIGFPE: crash_write_literal("SIGFPE"); break;
         default: crash_write_literal("signal"); break;
         }
-#if defined(__GLIBC__)
-        crash_write_literal(" (backtrace follows)\n");
-        void* frames[64];
-        int frame_count = backtrace(frames, 64);
-        backtrace_symbols_fd(frames, frame_count, s_crash_log_fd);
-#else
-        crash_write_literal(" (backtrace unavailable on this libc)\n");
-#endif
+        crash_write_literal("\n");
     }
     // SA_RESETHAND restored the default action when this handler was entered.
     // Re-raise with kill() so the process still dies with the signal and the
@@ -579,9 +570,24 @@ static void install_crash_report_handler()
         s_crash_log_path = configured;
     else
         s_crash_log_path = ByteString::formatted("{}/WindowServer-crash.log", Config::state_directory());
-    if (auto directory = LexicalPath(s_crash_log_path).dirname().to_byte_string(); !directory.is_empty())
-        (void)Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes, 0700);
-    s_crash_log_fd = ::open(s_crash_log_path.characters(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
+    auto directory = LexicalPath(s_crash_log_path).dirname().to_byte_string();
+    if (directory.is_empty())
+        directory = "."sv;
+    (void)Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes, 0700);
+    struct stat directory_status { };
+    if (::lstat(directory.characters(), &directory_status) == 0
+        && S_ISDIR(directory_status.st_mode)
+        && directory_status.st_uid == getuid()) {
+        int fd = ::open(s_crash_log_path.characters(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd >= 0) {
+            struct stat file_status { };
+            if (::fstat(fd, &file_status) == 0 && S_ISREG(file_status.st_mode)
+                && file_status.st_uid == getuid() && ::fchmod(fd, 0600) == 0)
+                s_crash_log_fd = fd;
+            else
+                ::close(fd);
+        }
+    }
     struct sigaction action { };
     action.sa_handler = fatal_signal_handler;
     sigemptyset(&action.sa_mask);

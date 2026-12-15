@@ -1,5 +1,6 @@
 # xdg-desktop-portal-serenity (R5)
 
+**Last updated:** 2026-12-14
 **Status:** Phase 1 + Phase 2 landed, plus Clipboard and RemoteDesktop EIS. Metadata cursor mode and zero-copy DMA-BUF are in place and verified on a live TTY; Camera works via the frontend (§6); InputCapture is landed (P1–P5, [`17-input-capture.md`](17-input-capture.md)); the USB portal's backend is a real broker (§6.5); `Inhibit` (and the `Request` object machinery) is served (§2); `Clipboard` is served over `ext-data-control-v1`; RemoteDesktop `ConnectToEIS` is served by the backend-hosted libeis path; the dialogs run asynchronously (§6.6); grants are remembered in the freedesktop permission store (§6.6). Remaining work is host/GPU-gated, not interface work.
 **Related:** [`08-compositor-gaps.md`](08-compositor-gaps.md) §3,
 [`11-r4-implementation-plan.md`](11-r4-implementation-plan.md) §R5,

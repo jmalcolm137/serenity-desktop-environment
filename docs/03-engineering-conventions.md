@@ -79,8 +79,8 @@ knows the other:
 |---|---|
 | `Services/` | Session services, each in its own directory: the compositor (`Services/WindowServer/`) and the services SDE builds or provides (`AudioServer`, `ImageDecoder`, `LaunchServer`, `NotificationServer`, `RequestServer`, `SQLServer`, `WebContent`). |
 | `Applets/` | Taskbar applets. SDE's own (`Applets/Battery/`, `Applets/WiFi/`) are full projects; `Applets/CMakeLists.txt` builds SerenityOS's applets from upstream, with SDE's Linux replacements for individual files in `Applets/<Name>/`. |
-| `Dialogs/` | The LibGUI dialogs the xdg-desktop-portal backend launches (`Access`, `AppChooser`, `ColorPicker`, `FileChooser`, `Print`, `ScreenCastChooser`, `ScreenshotOverlay`). |
-| `Libraries/` | Code linked into other components: `LibSerenitySystem`, and `Compat/`, host stand-ins for Serenity-only headers. |
+| `Dialogs/` | The LibGUI dialogs the xdg-desktop-portal backend launches (`Access`, `AppChooser`, `Auth`, `ColorPicker`, `FileChooser`, `Print`, `ScreenCastChooser`, `ScreenshotOverlay`). |
+| `Libraries/` | Code linked into other components: `LibXDG`, `LibSerenitySystem`, and `Compat/`, host stand-ins for Serenity-only headers. |
 | `Base/` | Files installed as data rather than built: the display-manager session entry (`Base/session/`) and the portal configuration (`Base/xdg-desktop-portal/`). |
 | `Meta/` | Build and release machinery: `Meta/CMake/` (the CMake modules), `Meta/CI/` (the CI image), `Meta/packaging/` (the AUR packages). |
 | `Tools/` | Session utilities, the portal backends, and the C test clients the scripts drive. |
@@ -146,7 +146,7 @@ project `.clang-format` (use clang-format 20 or later). In particular:
 ## D4: Portable libraries stay portable; host differences live in the SDE
 
 Serenity-vs-Linux differences (process/`/proc` semantics, utmp, session/`/bin` layout, …) live
-in the SDE (`src/LibSerenitySystem`, shims, services) or in the `libgui-wayland` host-compat /
+in the SDE (`Libraries/LibSerenitySystem`, shims, services) or in the `libgui-wayland` host-compat /
 build layer, **never** as non-portable code inside LibGUI/LibGfx/LibCore that would break
 SerenityOS. SerenityOS source changes are kept minimal, are SDE-owned patches, and are written
 to be upstreamable.
