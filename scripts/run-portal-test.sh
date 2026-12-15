@@ -374,6 +374,20 @@ else
 fi
 rm -f "$RUNTIME/hang-dialog" "$RUNTIME/accessdialog.pid"
 
+echo "=== spawned helpers are reaped ==="
+sleep 0.5
+zombies=0
+for child in $(cat "/proc/$PORTAL_PID/task/$PORTAL_PID/children" 2>/dev/null); do
+    state="$(cat "/proc/$child/stat" 2>/dev/null | awk '{print $3}' || true)"
+    [[ "$state" == "Z" ]] && zombies=$((zombies + 1))
+done
+if [[ "$zombies" -eq 0 ]]; then
+    echo "  ok: no zombie helper processes remain"
+else
+    echo "  FAIL: $zombies zombie helper process(es) remain"
+    fail=1
+fi
+
 echo "=== backend declaration ==="
 portals_conf="$SDE_ROOT/Base/xdg-desktop-portal/portals.conf"
 portal_file="$SDE_ROOT/Base/xdg-desktop-portal/serenity.portal"

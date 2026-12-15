@@ -26,12 +26,14 @@
 #include <LibCore/DateTime.h>
 #include <LibCore/Process.h>
 
+#include <errno.h>
 #include <fcntl.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -84,6 +86,23 @@ void notify_polkit_agent_locked()
         ::kill(*pid, SIGUSR1);
 }
 
+static Vector<pid_t> s_power_children;
+
+static void reap_power_children()
+{
+    for (size_t i = 0; i < s_power_children.size();) {
+        int status = 0;
+        pid_t reaped = ::waitpid(s_power_children[i], &status, WNOHANG);
+        if (reaped == s_power_children[i] || (reaped < 0 && errno == ECHILD)) {
+            s_power_children.remove(i);
+            continue;
+        }
+        if (reaped < 0 && errno == EINTR)
+            continue;
+        ++i;
+    }
+}
+
 void set_display_power(bool on)
 {
     ByteString dpms = "sde-dpms"sv;
@@ -104,8 +123,10 @@ void set_display_power(bool on)
         .search_for_executable_in_path = search_path,
         .arguments = args,
     };
-    if (auto proc = Core::Process::spawn(options); !proc.is_error())
-        (void)proc.value().disown();
+    if (auto proc = Core::Process::spawn(options); !proc.is_error()) {
+        s_power_children.append(proc.value().pid());
+        reap_power_children();
+    }
 }
 
 struct Options {
@@ -145,6 +166,7 @@ public:
         m_session.lock();
 
         while (m_running) {
+            reap_power_children();
             if (m_options.allow_signal_unlock && s_signal_unlock) {
                 m_session.unlock();
                 break;

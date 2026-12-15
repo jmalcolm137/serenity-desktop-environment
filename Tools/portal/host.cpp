@@ -424,6 +424,93 @@ NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments
     return command;
 }
 
+namespace {
+
+struct DetachedCommand {
+    explicit DetachedCommand(Core::Process&& process)
+        : process(move(process))
+    {
+    }
+
+    ~DetachedCommand()
+    {
+        if (reap_notifier)
+            reap_notifier->close();
+        if (pid_fd >= 0)
+            ::close(pid_fd);
+    }
+
+    Core::Process process;
+    RefPtr<Core::Notifier> reap_notifier;
+    RefPtr<Core::Timer> reap_timer;
+    int pid_fd { -1 };
+    bool reap_watcher_armed { false };
+};
+
+Vector<NonnullOwnPtr<DetachedCommand>>& detached_commands()
+{
+    static Vector<NonnullOwnPtr<DetachedCommand>> commands;
+    return commands;
+}
+
+void drop_detached_command(DetachedCommand* command_pointer)
+{
+    auto& commands = detached_commands();
+    for (size_t i = 0; i < commands.size(); ++i) {
+        if (commands[i].ptr() == command_pointer) {
+            commands.remove(i);
+            return;
+        }
+    }
+}
+
+void arm_detached_reaper(DetachedCommand& command)
+{
+    if (command.reap_watcher_armed)
+        return;
+    command.reap_watcher_armed = true;
+    auto* command_pointer = &command;
+    auto pid = command.process.pid();
+
+    auto finish = [command_pointer] {
+        Core::deferred_invoke([command_pointer] { drop_detached_command(command_pointer); });
+    };
+
+    int status = 0;
+    auto state = try_reap(pid, status);
+    if (state != ReapState::Running) {
+        finish();
+        return;
+    }
+
+#ifdef SYS_pidfd_open
+    int pidfd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
+    if (pidfd >= 0) {
+        command.pid_fd = pidfd;
+        command.reap_notifier = Core::Notifier::construct(pidfd, Core::Notifier::Type::Read);
+        command.reap_notifier->on_activation = [command_pointer, pid, finish] {
+            int status = 0;
+            if (try_reap(pid, status) == ReapState::Running)
+                return;
+            command_pointer->reap_notifier->close();
+            finish();
+        };
+        return;
+    }
+#endif
+
+    command.reap_timer = Core::Timer::create_repeating(50, [command_pointer, pid, finish] {
+        int status = 0;
+        if (try_reap(pid, status) == ReapState::Running)
+            return;
+        command_pointer->reap_timer->stop();
+        finish();
+    });
+    command.reap_timer->start();
+}
+
+}
+
 ErrorOr<void> spawn_async(Vector<ByteString> const& arguments)
 {
     if (arguments.is_empty())
@@ -442,9 +529,9 @@ ErrorOr<void> spawn_async(Vector<ByteString> const& arguments)
         .arguments = child_arguments,
     };
     auto process = TRY(Core::Process::spawn(options));
-    // We do not wait for it: it is a helper (an opener, a launcher) whose exit
-    // status says nothing about the request.
-    (void)process.disown();
+    auto command = make<DetachedCommand>(move(process));
+    arm_detached_reaper(*command);
+    detached_commands().append(move(command));
     return {};
 }
 
