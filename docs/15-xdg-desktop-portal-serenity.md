@@ -97,6 +97,14 @@ The portal's `Notification` backend uses the same daemon when no
 - `restore_data` only restores the remembered source; it never suppresses the
   consent prompt. `RemoteDesktop` also refuses `Notify*` and `ConnectToEIS`
   before an allowed `Start`.
+- The backend accepts application-facing calls only from the current owner of
+  `org.freedesktop.portal.Desktop` (the portal frontend), and
+  `sde-polkit-agent` accepts `BeginAuthentication`/`CancelAuthentication` only
+  from the owner of `org.freedesktop.PolicyKit1`. Standard `Peer`/
+  `Introspectable` calls remain available for liveness and discovery.
+  Tests that drive a backend directly set the explicit
+  `SDE_PORTAL_INSECURE_ALLOW_ANY_SENDER=1` seam on a private session bus; the
+  session never sets it.
 
 ### ScreenCast pipeline (niri-inspired)
 

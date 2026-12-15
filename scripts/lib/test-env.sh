@@ -62,3 +62,9 @@ export SDE_XDG_DATA_UPDATE=0
 # the developer's desktop. A test that exercises autostart sets
 # SDE_SESSION_AUTOSTART=1 and points XDG_CONFIG_DIRS at a private directory.
 export SDE_SESSION_AUTOSTART=0
+
+# Tests drive the portal backend and the Settings portal directly on a private
+# session bus, without xdg-desktop-portal owning org.freedesktop.portal.Desktop.
+# The backend requires that owner in production; this loud test-only seam is
+# never set by the session.
+export SDE_PORTAL_INSECURE_ALLOW_ANY_SENDER=1

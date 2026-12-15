@@ -289,6 +289,11 @@ public:
     // Object paths served besides the service's own: the request objects the impl
     // portals export (org.freedesktop.impl.portal.Request) live at the handle path
     // the caller passes in, not at the service's path. Dispatch is by interface.
+    // Only method calls from the current owner of `well_known_name` are
+    // accepted (the portal frontend / polkitd). Standard Peer/Introspectable
+    // calls remain available for D-Bus liveness and discovery.
+    void require_sender(StringView well_known_name);
+
     void add_object_path(ByteString path);
     void remove_object_path(StringView path);
 
@@ -314,7 +319,9 @@ public:
 private:
     friend class MethodCall;
 
-    Service(DBusConnection*, ByteString bus_name, ByteString object_path);
+    Service(DBusConnection*, DBusBusType bus_type, ByteString bus_name, ByteString object_path);
+    Optional<ByteString> resolve_name_owner(StringView well_known_name) const;
+    bool sender_is_authorized(StringView sender) const;
 
     struct Interface {
         ByteString name;
@@ -341,8 +348,12 @@ private:
     bool owns_path(StringView path) const;
 
     DBusConnection* m_connection { nullptr };
+    DBusBusType m_bus_type { DBUS_BUS_SESSION };
     ByteString m_bus_name;
     ByteString m_object_path;
+    ByteString m_required_sender_name;
+    ByteString m_required_sender_owner;
+    bool m_allow_any_sender { false };
     Vector<ByteString> m_object_paths;
     Vector<Interface> m_interfaces;
     Vector<RequestCloseHandler> m_request_close_handlers;

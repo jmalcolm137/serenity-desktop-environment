@@ -292,6 +292,10 @@ unset SDE_HEARTBEAT_FILE SDE_SESSION_LOG SDE_SESSION_DISPLAY LIBWM_WM_PORTAL_PAT
       SDE_STATE_DIR SDE_SESSION_SHELL SDE_SESSION_IDLE_SECONDS \
       SDE_SESSION_WATCHDOG_SECONDS SDE_SESSION_SAFE_MODE SDE_LOCK_CMD \
       SDE_SESSION_IDLE_DPMS_SECONDS SDE_SESSION_COMPOSITOR_SAFE
+# Tests call the portal/Settings backends directly on a private session bus;
+# they do not run xdg-desktop-portal. Keep the loud test-only auth seam for
+# those scripts; run-portal-auth-test.sh explicitly unsets it.
+export SDE_PORTAL_INSECURE_ALLOW_ANY_SENDER=1
 
 # Clean up worker subshells and the temporary runtime dir on Ctrl+C / SIGTERM.
 active_pids=()

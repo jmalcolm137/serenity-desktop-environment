@@ -11,6 +11,7 @@
 #include <AK/StringBuilder.h>
 #include <AK/Vector.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 namespace Portal {
@@ -697,8 +698,9 @@ void MethodCall::reply_error(StringView name, StringView message)
 
 // --- Service ----------------------------------------------------------------
 
-Service::Service(DBusConnection* connection, ByteString bus_name, ByteString object_path)
+Service::Service(DBusConnection* connection, DBusBusType bus_type, ByteString bus_name, ByteString object_path)
     : m_connection(connection)
+    , m_bus_type(bus_type)
     , m_bus_name(move(bus_name))
     , m_object_path(move(object_path))
 {
@@ -747,7 +749,7 @@ ErrorOr<NonnullRefPtr<Service>> Service::create_on_bus(DBusBusType bus_type, Byt
             return Error::from_string_literal("bus name already owned");
     }
 
-    auto service = adopt_ref(*new Service(connection, move(bus_name), move(object_path)));
+    auto service = adopt_ref(*new Service(connection, bus_type, move(bus_name), move(object_path)));
     dbus_connection_add_filter(connection, &Service::filter, service.ptr(), nullptr);
 
     int fd = -1;
@@ -807,6 +809,75 @@ void Service::remove_object_path(StringView path)
             return;
         }
     }
+}
+
+Optional<ByteString> Service::resolve_name_owner(StringView well_known_name) const
+{
+    DBusError error;
+    dbus_error_init(&error);
+    DBusConnection* bus = dbus_bus_get_private(m_bus_type, &error);
+    if (!bus) {
+        dbus_error_free(&error);
+        return {};
+    }
+    dbus_connection_set_exit_on_disconnect(bus, false);
+
+    auto* message = dbus_message_new_method_call(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner");
+    Optional<ByteString> owner;
+    if (message) {
+        ByteString name = well_known_name.to_byte_string();
+        char const* name_pointer = name.characters();
+        if (dbus_message_append_args(message, DBUS_TYPE_STRING, &name_pointer, DBUS_TYPE_INVALID)) {
+            DBusMessage* reply = dbus_connection_send_with_reply_and_block(bus, message, 1000, &error);
+            if (reply) {
+                char* value = nullptr;
+                DBusError arg_error;
+                dbus_error_init(&arg_error);
+                if (dbus_message_get_args(reply, &arg_error, DBUS_TYPE_STRING, &value, DBUS_TYPE_INVALID) && value && *value)
+                    owner = ByteString { value };
+                dbus_error_free(&arg_error);
+                dbus_message_unref(reply);
+            }
+        }
+        dbus_message_unref(message);
+    }
+    dbus_error_free(&error);
+    dbus_connection_close(bus);
+    dbus_connection_unref(bus);
+    return owner;
+}
+
+void Service::require_sender(StringView well_known_name)
+{
+    m_required_sender_name = well_known_name.to_byte_string();
+    if (m_bus_type == DBUS_BUS_SESSION) {
+        auto const* bypass = getenv("SDE_PORTAL_INSECURE_ALLOW_ANY_SENDER");
+        if (bypass && StringView { bypass, __builtin_strlen(bypass) } == "1"sv) {
+            m_allow_any_sender = true;
+            dbgln("portal: SDE_PORTAL_INSECURE_ALLOW_ANY_SENDER=1: caller authentication disabled (test seam)");
+            return;
+        }
+    }
+    m_required_sender_owner = resolve_name_owner(m_required_sender_name).value_or(ByteString {});
+    DBusError error;
+    dbus_error_init(&error);
+    auto rule = ByteString::formatted(
+        "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{}'",
+        m_required_sender_name);
+    dbus_bus_add_match(m_connection, rule.characters(), &error);
+    if (dbus_error_is_set(&error)) {
+        dbgln("portal: could not watch sender name '{}': {}", m_required_sender_name, error.message);
+        dbus_error_free(&error);
+    }
+    dbus_connection_flush(m_connection);
+}
+
+bool Service::sender_is_authorized(StringView sender) const
+{
+    if (m_required_sender_name.is_empty() || m_allow_any_sender)
+        return true;
+    return !sender.is_empty() && !m_required_sender_owner.is_empty() && sender == m_required_sender_owner;
 }
 
 bool Service::owns_path(StringView path) const
@@ -919,6 +990,19 @@ void Service::handle_request_close(MethodCall& call)
 DBusHandlerResult Service::filter(DBusConnection*, DBusMessage* message, void* user_data)
 {
     auto* service = static_cast<Service*>(user_data);
+    if (dbus_message_get_type(message) == DBUS_MESSAGE_TYPE_SIGNAL
+        && !service->m_required_sender_name.is_empty()
+        && dbus_message_is_signal(message, "org.freedesktop.DBus", "NameOwnerChanged")) {
+        char* name = nullptr;
+        char* old_owner = nullptr;
+        char* new_owner = nullptr;
+        if (dbus_message_get_args(message, nullptr,
+                DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old_owner, DBUS_TYPE_STRING, &new_owner, DBUS_TYPE_INVALID)
+            && name && service->m_required_sender_name == name) {
+            service->m_required_sender_owner = (new_owner && *new_owner) ? ByteString { new_owner } : ByteString {};
+        }
+        return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    }
     if (dbus_message_get_type(message) != DBUS_MESSAGE_TYPE_METHOD_CALL)
         return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 
@@ -935,6 +1019,23 @@ void Service::handle_message(DBusMessage* message)
     MethodCall call { m_connection, message };
     call.m_service = this;
     auto const& interface = call.interface();
+
+    // Authenticate application-facing calls against the trusted owner (the
+    // portal frontend or polkitd). Peer/Introspectable stay available so D-Bus
+    // liveness probes and discovery still work without granting actions.
+    bool const is_standard_discovery = interface == "org.freedesktop.DBus.Peer"sv
+        || interface == "org.freedesktop.DBus.Introspectable"sv;
+    if (!is_standard_discovery && !sender_is_authorized(call.sender())) {
+        if (!m_required_sender_name.is_empty() && !m_allow_any_sender) {
+            if (auto owner = resolve_name_owner(m_required_sender_name); owner.has_value())
+                m_required_sender_owner = owner.release_value();
+        }
+        if (!sender_is_authorized(call.sender())) {
+            call.reply_error("org.freedesktop.DBus.Error.AccessDenied"sv,
+                ByteString::formatted("caller is not the owner of {}", m_required_sender_name));
+            return;
+        }
+    }
 
     if (interface == "org.freedesktop.DBus.Peer"sv) {
         if (call.member() == "Ping"sv)

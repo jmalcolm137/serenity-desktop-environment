@@ -186,6 +186,7 @@ ErrorOr<int> serenity_main(Main::Arguments)
     Core::EventLoop event_loop;
 
     auto service = TRY(Portal::Service::create(bus_name.to_byte_string(), object_path.to_byte_string()));
+    service->require_sender("org.freedesktop.portal.Desktop"sv);
     service->register_interface(
         settings_interface.to_byte_string(),
         [](Portal::MethodCall& call) { handle_settings(call); },

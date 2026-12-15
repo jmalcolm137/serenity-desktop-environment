@@ -42,6 +42,8 @@ constexpr StringView authority_interface = "org.freedesktop.PolicyKit1.Authority
 constexpr StringView agent_path = "/org/serenity/SDE/AuthenticationAgent"sv;
 constexpr StringView agent_interface = "org.freedesktop.PolicyKit1.AuthenticationAgent"sv;
 
+constexpr size_t max_pending_requests = 32;
+
 constexpr StringView agent_introspection_xml = R"XML(<interface name="org.freedesktop.PolicyKit1.AuthenticationAgent">
   <method name="BeginAuthentication">
     <arg type="s" name="action_id" direction="in"/>
@@ -355,6 +357,10 @@ private:
             .identities = move(identities),
         };
 
+        if (m_queue.size() >= max_pending_requests) {
+            call.reply_error(Portal::ErrorName::Failed, "too many pending authentication requests"sv);
+            return;
+        }
         if (m_session.is_active()) {
             m_queue.append(move(request));
             return;
@@ -415,6 +421,7 @@ ErrorOr<int> serenity_main(Main::Arguments)
     }
 
     auto service_ptr = service.release_value();
+    service_ptr->require_sender("org.freedesktop.PolicyKit1"sv);
     Agent agent(*service_ptr);
     if (auto result = agent.start(); result.is_error())
         return 1;
