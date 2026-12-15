@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026, Serenity Desktop Environment contributors
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
 // output-management-test — disable or re-enable one output through
 // zwlr_output_management_v1.
 //
@@ -218,13 +224,11 @@ static struct zwlr_output_configuration_v1_listener const configuration_listener
 static const char* target_name;
 static bool turn_off;
 static bool query_only;
-static bool got_done;
 static int custom_width, custom_height;
 
 static void manager_done(void*, struct zwlr_output_manager_v1*, uint32_t done_serial)
 {
     serial = done_serial;
-    got_done = true;
     if (query_only) {
         // What the compositor currently has this output at — the state Display
         // Settings reads, and the observable for a layout change actually being

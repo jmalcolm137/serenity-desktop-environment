@@ -19,7 +19,6 @@ static constexpr float design_size = 22.0f;
 static constexpr float center_x = 11.0f;
 static constexpr float center_y = 17.0f;
 static constexpr float dot_outer_radius = 2.0f;
-static constexpr float dot_inner_radius = 1.0f;
 // Arc bands, outermost first; each band is one unit wide ([r-1, r]).
 static constexpr float arc_outer_radii[3] = { 14.0f, 10.0f, 6.0f };
 // The half-angle of the fan (from the outer arc endpoints), ~47.8 degrees.

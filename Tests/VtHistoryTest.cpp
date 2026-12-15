@@ -1,4 +1,10 @@
 /*
+ * Copyright (c) 2026, Serenity Desktop Environment contributors
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
  * Regression: "Clear to previous mark" after the scrollback ring has wrapped
  * crashes the Terminal (SIGILL out of AK::Vector::insert).
  *

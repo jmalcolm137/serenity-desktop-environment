@@ -370,7 +370,7 @@ void watch_wallpaper_state(Server& server)
     coalesce = Core::Timer::create_single_shot(30, [&server] { apply_wallpaper_from_state(server); });
     watcher = Core::FileWatcher::create().release_value_but_fixme_should_propagate_errors();
     auto directory = Config::state_directory();
-    watcher->on_change = [&server, directory](Core::FileWatcherEvent const& event) {
+    watcher->on_change = [directory](Core::FileWatcherEvent const& event) {
         if (!event.event_path.starts_with(directory))
             return;
         coalesce->restart();

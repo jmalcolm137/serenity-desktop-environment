@@ -40,16 +40,21 @@ jobs:
         timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
             - name: Validate patch queue
               run: scripts/check-patches.sh
+            - name: Install clang-format
+              run: python3 -m pip install --break-system-packages 'clang-format>=20'
+            - name: Format changed C/C++ files
+              run: scripts/check-format.sh
             - name: Bash syntax check
               run: |
                   for f in scripts/*.sh scripts/lib/*.sh; do
                       bash -n "$f"
                   done
-            - name: ShellCheck (advisory)
-              continue-on-error: true
-              run: shellcheck -S error scripts/*.sh scripts/lib/*.sh
+            - name: ShellCheck
+              run: shellcheck -S warning scripts/*.sh scripts/lib/*.sh
 
     # Is the image still built from the framework this branch needs?
     #

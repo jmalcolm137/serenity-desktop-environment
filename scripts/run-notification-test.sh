@@ -26,9 +26,8 @@ echo "== building prerequisites =="
 # tree, not the framework's bin/). Assemble the session app directory the way a
 # session does, so LibWM finds it by name wherever it was built.
 APP_BIN="$(mktemp -d "${TMPDIR:-/tmp}/sde-notify-bin.XXXXXX")"
-for service in NotificationServer; do
-    [[ -x "$SDE_ROOT/build/$service/$service" ]] && ln -sf "$SDE_ROOT/build/$service/$service" "$APP_BIN/$service"
-done
+service=NotificationServer
+[[ -x "$SDE_ROOT/build/$service/$service" ]] && ln -sf "$SDE_ROOT/build/$service/$service" "$APP_BIN/$service"
 [[ -x "$SDE_ROOT/build/NotificationServer/NotificationServer" ]] || { echo "SKIP: NotificationServer not built"; exit 0; }
 
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-notify.XXXXXX")"

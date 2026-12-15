@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026, Serenity Desktop Environment contributors
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
 // Minimal screen-capture client: captures the first output via the standard
 // wlr-screencopy protocol (the one `grim` speaks) and writes a binary PPM.
 //

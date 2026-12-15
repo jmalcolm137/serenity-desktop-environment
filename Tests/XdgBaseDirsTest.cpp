@@ -80,8 +80,10 @@ ErrorOr<int> serenity_main(Main::Arguments)
     auto sys_cfg_2 = ByteString::formatted("{}/sys2", root);
     TRY(Core::Directory::create(ByteString::formatted("{}/sde", user_cfg), Core::Directory::CreateDirectories::Yes));
     TRY(Core::Directory::create(ByteString::formatted("{}/sde", sys_cfg_2), Core::Directory::CreateDirectories::Yes));
-    TRY(Core::File::open(ByteString::formatted("{}/sde/WindowServer.ini", user_cfg), Core::File::OpenMode::Write));
-    TRY(Core::File::open(ByteString::formatted("{}/sde/WindowServer.ini", sys_cfg_2), Core::File::OpenMode::Write));
+    auto user_file = TRY(Core::File::open(ByteString::formatted("{}/sde/WindowServer.ini", user_cfg), Core::File::OpenMode::Write));
+    auto system_file = TRY(Core::File::open(ByteString::formatted("{}/sde/WindowServer.ini", sys_cfg_2), Core::File::OpenMode::Write));
+    (void)user_file;
+    (void)system_file;
 
     setenv("XDG_CONFIG_HOME", user_cfg.characters(), 1);
     auto cdir_val = ByteString::formatted("{}:{}", sys_cfg_1, sys_cfg_2);

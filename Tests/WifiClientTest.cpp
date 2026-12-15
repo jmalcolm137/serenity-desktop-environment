@@ -349,7 +349,6 @@ void test_networkmanager_restart()
         expect(false, "initial refresh");
         return;
     }
-    auto first_log = environment.mock_log;
     stop(environment.mock);
     expect(pump.until([&] { return !client->state().available; }, 3000), "NetworkManager going away is noticed");
     expect(client->networks().is_empty(), "no stale networks are shown");

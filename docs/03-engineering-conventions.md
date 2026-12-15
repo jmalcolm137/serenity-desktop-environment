@@ -138,6 +138,10 @@ project `.clang-format` (use clang-format 20 or later). In particular:
 - Prefer `class` over `struct` for types with methods; for structs, all members public and no
   `m_` prefix.
 - No `std::` where AK suffices; no third-party abstraction where AK provides the facility.
+- Formatting is checked on changed lines by `scripts/check-format.sh` (clang-format 20+).
+  SDE targets compile with `-Wall -Wextra -Werror` by default; use
+  `-DSDE_WARNINGS_AS_ERRORS=OFF` only for a diagnostic build. Shell changes are gated by
+  `shellcheck -S warning` with the project `.shellcheckrc`.
 
 ## D4: Portable libraries stay portable; host differences live in the SDE
 

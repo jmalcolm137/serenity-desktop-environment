@@ -95,7 +95,9 @@ double clamp_acceleration(double value, Config::InputRanges const& ranges)
 
 int clamp_scroll_step(int value, Config::InputRanges const& ranges)
 {
-    return value < ranges.scroll_step_min ? ranges.scroll_step_min : value;
+    if (value < 0 || static_cast<u32>(value) < ranges.scroll_step_min)
+        return static_cast<int>(ranges.scroll_step_min);
+    return value;
 }
 
 int clamp_double_click_speed(int value, Config::InputRanges const& ranges)

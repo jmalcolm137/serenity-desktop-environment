@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026, Serenity Desktop Environment contributors
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
 // A minimal X11 client that maps a window with _NET_WM_ICON and WM_CLASS set, so
 // the XWayland test can assert the compositor fetches the icon
 // (wlr_xwayland_surface_fetch_icon + xcb_ewmh) and reports WM_CLASS.

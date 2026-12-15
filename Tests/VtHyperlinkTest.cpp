@@ -1,4 +1,10 @@
 /*
+ * Copyright (c) 2026, Serenity Desktop Environment contributors
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
  * Regression: hyperlinks are stored once in the Terminal, not once per cell.
  *
  * VT::Attribute used to hold a ByteString href and an Optional<ByteString>

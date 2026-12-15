@@ -40,7 +40,8 @@ generate_srcinfo() {
     if [[ "$MAKEPKG_UID" -eq 0 ]]; then
         (cd "$dir" && makepkg --printsrcinfo > "$out" 2> "$out.err")
     else
-        local work="$RUNTIME/pkg-$(basename "$dir")"
+        local work
+        work="$RUNTIME/pkg-$(basename "$dir")"
         rm -rf "$work"
         cp -a "$dir" "$work"
         chmod -R a+rwX "$work"

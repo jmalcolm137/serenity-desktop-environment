@@ -28,7 +28,18 @@ SDE="$SDE_ROOT/scripts/sde-session.sh"
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-stale-session.XXXXXX")"
 export XDG_RUNTIME_DIR="$RUNTIME"
 chmod 700 "$RUNTIME"
-trap 'for pid in "${SUP_PID:-}" "${OLD_PID:-}" "${NEW_PID:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done; for _ in $(seq 1 60); do kill -0 "${SUP_PID:-${OLD_PID:-}}" 2>/dev/null || break; sleep 0.05; done; rm -rf "$RUNTIME"' EXIT
+cleanup() {
+    local p
+    for p in "${SUP_PID:-}" "${OLD_PID:-}" "${NEW_PID:-}"; do
+        [ -n "$p" ] && kill "$p" 2>/dev/null || true
+    done
+    for _ in $(seq 1 60); do
+        kill -0 "${SUP_PID:-${OLD_PID:-}}" 2>/dev/null || break
+        sleep 0.05
+    done
+    rm -rf "$RUNTIME"
+}
+trap cleanup EXIT
 
 cc -O2 "$SDE_ROOT/Tools/testing/wayland-globals-test.c" \
     $(pkg-config --cflags --libs wayland-client) \

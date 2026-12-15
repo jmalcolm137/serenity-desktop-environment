@@ -1,0 +1,10 @@
+# ShellCheck configuration for the SDE scripts.
+#
+# The gate runs with `shellcheck -S warning` (see .github/workflows/ci.yml).
+# These two rules are disabled project-wide because they flag intentional,
+# fixture-driven shell idioms:
+#   SC2046: unquoted command substitution is deliberate for pkg-config flag
+#           lists and similar word-splitting command lines.
+#   SC2034: many test fixtures assign variables solely for `eval`-checked
+#           assertions or for child processes; they are not dead code.
+disable=SC2046,SC2034

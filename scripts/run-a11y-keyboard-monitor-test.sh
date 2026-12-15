@@ -35,7 +35,8 @@ VI="$(sde_test_vi)"
 [[ -x "$APP" ]] || { echo "SKIP: $APP was not built"; exit 0; }
 
 DBUS_INFO="$(dbus-daemon --session --fork --print-address=1 --print-pid=1)"
-export DBUS_SESSION_BUS_ADDRESS="$(sed -n '1p' <<<"$DBUS_INFO")"
+DBUS_SESSION_BUS_ADDRESS="$(sed -n '1p' <<<"$DBUS_INFO")"
+export DBUS_SESSION_BUS_ADDRESS
 DBUS_PID="$(sed -n '2p' <<<"$DBUS_INFO")"
 sde_test_cleanup_extra() { kill "$DBUS_PID" 2>/dev/null || true; }
 

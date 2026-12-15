@@ -29,16 +29,12 @@ constexpr char const* connection_iface = "org.freedesktop.NetworkManager.Setting
 constexpr char const* device_iface = "org.freedesktop.NetworkManager.Device";
 constexpr char const* wireless_iface = "org.freedesktop.NetworkManager.Device.Wireless";
 constexpr char const* ap_iface = "org.freedesktop.NetworkManager.AccessPoint";
-constexpr char const* active_iface = "org.freedesktop.NetworkManager.Connection.Active";
 constexpr char const* agent_manager_iface = "org.freedesktop.NetworkManager.AgentManager";
 constexpr char const* secret_agent_iface = "org.freedesktop.NetworkManager.SecretAgent";
 constexpr char const* agent_manager_path = "/org/freedesktop/NetworkManager/AgentManager";
-constexpr char const* secret_agent_path = "/org/freedesktop/NetworkManager/SecretAgent";
 
 constexpr unsigned device_type_wifi = 2;
 constexpr unsigned ap_flag_privacy = 0x1;
-constexpr unsigned active_state_activating = 1;
-constexpr unsigned active_state_activated = 2;
 
 String ssid_to_string(ByteString const& ssid)
 {

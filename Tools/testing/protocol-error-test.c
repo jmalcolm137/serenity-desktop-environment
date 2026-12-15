@@ -1,4 +1,10 @@
 /*
+ * Copyright (c) 2026, Serenity Desktop Environment contributors
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
  * R6/N4: a client that deliberately violates a wayland protocol rule, to check
  * that the compositor isolates the error and keeps serving other clients. The
  * error is delivered to *this* client (its connection is dropped); the

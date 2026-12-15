@@ -40,7 +40,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "=== stage an installed tree ==="
-SDE_ROOT="$SDE_ROOT" BUILD="$BUILD" SERENITY="$SERENITY" \
+env SDE_ROOT="$SDE_ROOT" BUILD="$BUILD" SERENITY="$SERENITY" \
     "$SDE_ROOT/scripts/install-sde.sh" --destdir "$ROOT" --prefix /usr/lib/sde \
     > "$INSTALL_LOG" 2>&1 || {
     echo "  FAIL: install-sde.sh failed"

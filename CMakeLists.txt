@@ -39,6 +39,27 @@ endif()
 add_compile_options(-ffunction-sections -fdata-sections)
 add_link_options("LINKER:--gc-sections")
 
+# SDE targets share one warning policy: enable the useful warning set, suppress
+# the AK/upstream noise that the framework headers emit, and fail on warnings by
+# default so new code cannot add any. Set -DSDE_WARNINGS_AS_ERRORS=OFF for a
+# one-off diagnostic build.
+option(SDE_WARNINGS_AS_ERRORS "Treat SDE compiler warnings as errors" ON)
+add_compile_options(
+    -Wall
+    -Wextra
+    -Wno-unused-parameter
+    -Wno-missing-field-initializers
+    -Wno-unused-function
+    -Wno-unknown-warning-option
+    -Wno-user-defined-literals
+    -Wno-macro-redefined
+    -Wno-c23-extensions
+    -Wno-unused-private-field
+)
+if (SDE_WARNINGS_AS_ERRORS)
+    add_compile_options(-Werror)
+endif()
+
 # R6 sanitizers: build the SDE's own targets with ASan/UBSan in a separate tree
 # (scripts/build-sanitized.sh). The Lagom framework stays uninstrumented; it is a
 # separate build, and the sanitizer still intercepts its allocations and reports

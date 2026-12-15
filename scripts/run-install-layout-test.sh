@@ -46,7 +46,7 @@ chmod 700 "$RUNTIME/run"
 echo ':99' > "$RUNTIME/state/xwayland-display"
 
 echo "=== install the prefix ==="
-SDE_ROOT="$SDE_ROOT" BUILD="$BUILD" SERENITY="$SERENITY" \
+env SDE_ROOT="$SDE_ROOT" BUILD="$BUILD" SERENITY="$SERENITY" \
     "$SDE_ROOT/scripts/install-sde.sh" --destdir "$ROOT" --prefix /usr/lib/sde \
     > "$RUNTIME/install.log" 2>&1 || {
     echo "  FAIL: install failed"
