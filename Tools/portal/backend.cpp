@@ -58,6 +58,7 @@
 #include "remote-desktop.h"
 #include "screencast.h"
 #include "usb.h"
+#include <LibXDG/Spawn.h>
 #include <LibXDG/Trash.h>
 #include <limits.h>
 #include <unistd.h>
@@ -110,22 +111,31 @@ void register_portal_interface(Portal::Service& service, StringView name, Portal
 // session's SDE_STATE_DIR, else $XDG_CONFIG_HOME/sde, else $HOME/.config/sde.
 // --- process helpers --------------------------------------------------------
 
-// Feed the contents of `fd` to the stdin of `/bin/sh -c command`. Returns false
-// if the child could not be started.
-bool feed_fd_to_shell(int fd, ByteString const& command)
+// Feed the contents of `fd` to the stdin of the configured print command.
+// The command is parsed as argv (quotes/escapes, no shell expansion); a user
+// who needs shell syntax can set e.g. `sh -c '...'`. Returns false if the child
+// could not be started.
+bool feed_fd_to_command(int fd, ByteString const& command)
 {
+    auto parsed = XDG::split_command_line(command);
+    if (!parsed.has_value() || parsed->is_empty())
+        return false;
+    auto const& argv = parsed.value();
+
     auto pipe = Core::System::pipe2(O_CLOEXEC);
     if (pipe.is_error())
         return false;
     int read_fd = pipe.value()[0];
     int write_fd = pipe.value()[1];
 
-    Vector<ByteString> arguments { "/bin/sh", "-c", command };
+    Vector<ByteString> arguments;
+    for (size_t i = 1; i < argv.size(); ++i)
+        arguments.append(argv[i]);
     Core::ProcessSpawnOptions options {
-        .name = "/bin/sh"sv,
-        .executable = "/bin/sh"sv,
+        .name = argv.first(),
+        .executable = argv.first(),
         .search_for_executable_in_path = true,
-        .arguments = arguments,
+        .arguments = move(arguments),
     };
     options.file_actions.append(Core::FileAction::DuplicateFile { read_fd, STDIN_FILENO });
     options.file_actions.append(Core::FileAction::CloseFile { write_fd });
@@ -1111,7 +1121,7 @@ void handle_print(Portal::MethodCall& call)
         u32 response = response_other_error;
         auto command = environment("SDE_PORTAL_PRINT_CMD"sv);
         if (fd_argument && fd_argument->is(Portal::Value::Type::UnixFd) && command.has_value() && !command->is_empty()) {
-            if (feed_fd_to_shell(fd_argument->as_unix_fd(), command.value()))
+            if (feed_fd_to_command(fd_argument->as_unix_fd(), command.value()))
                 response = response_success;
         }
         if (fd_argument && fd_argument->is(Portal::Value::Type::UnixFd))

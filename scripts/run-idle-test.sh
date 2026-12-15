@@ -88,6 +88,48 @@ kill "$SDE_IDLE_PID" 2>/dev/null || true
 wait "$SDE_IDLE_PID" 2>/dev/null || true
 cat "$RUNTIME/sde-idle.log"
 
+fail=0
+echo "== (D2) sde-idle validates timeouts and does not interpret shell syntax =="
+for bad_timeout in -1 abc 0 999999999999999999999; do
+    if "$SDE_IDLE" timeout "$bad_timeout" true >/dev/null 2>&1; then
+        echo "  MISSING: sde-idle accepted invalid timeout '$bad_timeout'"
+        fail=1
+    else
+        echo "  ok: sde-idle rejected invalid timeout '$bad_timeout'"
+    fi
+done
+env WAYLAND_DISPLAY="$SOCK" "$SDE_IDLE" timeout 1 "touch $RUNTIME/no-shell;true" \
+    > "$RUNTIME/sde-idle-shell.log" 2>&1 &
+SHELL_IDLE_PID=$!
+sleep 2.5
+kill "$SHELL_IDLE_PID" 2>/dev/null || true
+wait "$SHELL_IDLE_PID" 2>/dev/null || true
+if [[ -e "$RUNTIME/no-shell" ]]; then
+    echo "  MISSING: sde-idle ran the command through a shell"
+    fail=1
+else
+    echo "  ok: sde-idle did not interpret shell syntax"
+fi
+
+echo "== (D3) a long-running idle command does not block resumed events =="
+rm -f "$RUNTIME/resumed-while-idle"
+env WAYLAND_DISPLAY="$SOCK" "$SDE_IDLE" \
+    timeout 1 "sleep 3" resume "touch $RUNTIME/resumed-while-idle" \
+    > "$RUNTIME/sde-idle-blocking.log" 2>&1 &
+BLOCK_IDLE_PID=$!
+sleep 2.2
+env WAYLAND_DISPLAY="$SOCK" "$TOOLS_BUILD/virtual-input-test" \
+    --extent 1280 720 --move 450 350 --sleep 100 > /dev/null 2>&1 || true
+sleep 0.5
+if [[ -e "$RUNTIME/resumed-while-idle" ]]; then
+    echo "  ok: sde-idle processed resumed while the idle command was still running"
+else
+    echo "  MISSING: sde-idle blocked the event loop while the idle command ran"
+    fail=1
+fi
+kill "$BLOCK_IDLE_PID" 2>/dev/null || true
+wait "$BLOCK_IDLE_PID" 2>/dev/null || true
+
 echo "== (E) sde-idle resume + sde-dpms (blank before lock) =="
 # sde-dpms blanks/restores the output via wlr-output-power-management.
 env WAYLAND_DISPLAY="$SOCK" "$SDE_DPMS" off > "$RUNTIME/sde-dpms-off.log" 2>&1 || true
@@ -115,7 +157,6 @@ echo "== (F) a lost compositor connection exits instead of spinning =="
 #
 # ulimit -t turns "spins forever" into a prompt SIGXCPU, so the check is fast and
 # cannot hang a CI job.
-fail=0
 ( ulimit -t 2
   exec env WAYLAND_DISPLAY="$SOCK" "$SDE_IDLE" timeout 3600 "true" ) \
     > "$RUNTIME/sde-idle-lost.log" 2>&1 &

@@ -24,6 +24,7 @@ SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
 SDE="$SDE_ROOT/scripts/sde-session.sh"
 POWER="$SDE_ROOT/scripts/sde-power.sh"
+"$SDE_ROOT/scripts/build-tools.sh" >/dev/null
 
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-session.XXXXXX")"
 chmod 700 "$RUNTIME"

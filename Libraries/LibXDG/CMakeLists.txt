@@ -26,7 +26,8 @@ add_library(sde-xdg STATIC
     IconTheme.cpp
     Trash.cpp
     RecentlyUsed.cpp
-    SoundTheme.cpp)
+    SoundTheme.cpp
+    Spawn.cpp)
 
 target_include_directories(sde-xdg PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/.."

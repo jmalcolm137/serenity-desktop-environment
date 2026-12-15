@@ -12,6 +12,7 @@ export SDE_XDG_DATA_UPDATE=0
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
 SDE="$SDE_ROOT/scripts/sde-session.sh"
+"$SDE_ROOT/scripts/build-target.sh" sde-autostart >/dev/null
 
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-env.XXXXXX")"
 trap 'for _ in $(seq 1 60); do kill -0 "${COMP_PID:-${CP:-}}" 2>/dev/null || break; sleep 0.05; done; rm -rf "$RUNTIME"' EXIT

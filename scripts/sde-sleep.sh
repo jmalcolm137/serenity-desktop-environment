@@ -25,9 +25,22 @@ RESUME_CMD="${SDE_RESUME_CMD:-$DPMS_BIN on}"
 SUSPEND_HOOK="${SDE_SUSPEND_HOOK:-}"
 RESUME_HOOK="${SDE_RESUME_HOOK:-}"
 
+# Run one command string as argv, without a shell. The documented suspend/resume
+# hooks remain shell commands (they are explicit hook settings and may use
+# shell syntax).
 run() {
+    local -a cmd=()
     echo "sde-sleep: running: $*"
-    setsid sh -c "$*" >/dev/null 2>&1 || true
+    read -r -a cmd <<< "$*"
+    [ "${#cmd[@]}" -gt 0 ] || return 0
+    setsid "${cmd[@]}" >/dev/null 2>&1 </dev/null || true
+}
+
+run_hook() {
+    local hook="$1"
+    [ -n "$hook" ] || return 0
+    echo "sde-sleep: running: $hook"
+    setsid sh -c "$hook" >/dev/null 2>&1 </dev/null || true
 }
 
 on_suspend() {
@@ -41,13 +54,13 @@ on_suspend() {
     if [ "$LOCK_ON_SUSPEND" = "1" ] && [ -n "$LOCK_CMD" ]; then
         run "$LOCK_CMD"
     fi
-    [ -n "$SUSPEND_HOOK" ] && run "$SUSPEND_HOOK"
+    run_hook "$SUSPEND_HOOK"
 }
 
 on_resume() {
     echo "sde-sleep: resumed"
     [ -n "$RESUME_CMD" ] && run "$RESUME_CMD"
-    [ -n "$RESUME_HOOK" ] && run "$RESUME_HOOK"
+    run_hook "$RESUME_HOOK"
 }
 
 monitor_dbus() {

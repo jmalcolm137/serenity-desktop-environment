@@ -133,7 +133,7 @@ export SDE_MENU_DIR="${SDE_MENU_DIR:-$SDE_ROOT/Base/xdg/menus}"
 # Assign a session variable from the file only when the environment did not set it.
 apply_session_setting() {
     local var="$1" value="$2"
-    if eval "[ -n \"\${$var+x}\" ]"; then
+    if [[ -n "${!var+x}" ]]; then
         return 0
     fi
     printf -v "$var" '%s' "$value"
@@ -376,49 +376,21 @@ if [[ "${SDE_KEYRING:-1}" == "1" ]] && command -v gnome-keyring-daemon >/dev/nul
     [ -n "${GNOME_KEYRING_CONTROL:-}" ] && export GNOME_KEYRING_CONTROL
 fi
 
-run_desktop_entry() {
-    local entry="$1" line="" exec_line="" hidden="" enabled=""
-    while IFS= read -r line || [ -n "$line" ]; do
-        line="${line%$'\r'}"
-        case "$line" in
-            Exec=*) exec_line="${line#Exec=}" ;;
-            Hidden=*) hidden="${line#Hidden=}" ;;
-            X-GNOME-Autostart-enabled=*) enabled="${line#X-GNOME-Autostart-enabled=}" ;;
-        esac
-    done < "$entry"
-
-    [ "$hidden" = "true" ] && return 0
-    [ "$enabled" = "false" ] && return 0
-    [ -n "$exec_line" ] || return 0
-
-    # Strip field codes (%u %U %f %F %d %D %n %N %i %c %k %v %m).
-    local cmd
-    cmd="$(printf '%s' "$exec_line" | sed -E 's/[[:space:]]*%[a-zA-Z]//g')"
-    echo "SDE session: autostart $(basename "$entry"): $cmd"
-    setsid sh -c "$cmd" >/dev/null 2>&1 &
-}
-
 run_autostart() {
     [ "$RUN_AUTOSTART" = "1" ] || return 0
     local autostart_bin="${SDE_AUTOSTART_BIN:-$SDE_ROOT/build/tools/sde-autostart}"
     if [ ! -x "$autostart_bin" ] && [ -x "${APP_BIN:-}/sde-autostart" ]; then
         autostart_bin="$APP_BIN/sde-autostart"
     fi
-    if [ -x "$autostart_bin" ]; then
-        if [ -n "${SDE_SESSION_AUTOSTART_DIR:-}" ]; then
-            "$autostart_bin" --dir "$AUTOSTART_DIR" || true
-        else
-            "$autostart_bin" || true
-        fi
+    if [ ! -x "$autostart_bin" ]; then
+        echo "SDE session: sde-autostart is not built/installed; skipping autostart" >&2
         return 0
     fi
-    # Fallback when sde-autostart is not built yet.
-    [ -d "$AUTOSTART_DIR" ] || return 0
-    local entry
-    for entry in "$AUTOSTART_DIR"/*.desktop; do
-        [ -e "$entry" ] || continue
-        run_desktop_entry "$entry"
-    done
+    if [ -n "${SDE_SESSION_AUTOSTART_DIR:-}" ]; then
+        "$autostart_bin" --dir "$AUTOSTART_DIR" || true
+    else
+        "$autostart_bin" || true
+    fi
 }
 
 # Application ids in the restore record are untrusted (chosen by clients). They

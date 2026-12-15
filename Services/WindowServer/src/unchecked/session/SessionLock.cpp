@@ -11,6 +11,8 @@
 #include "SessionLock.h"
 #include "Idle.h"
 
+#include <LibXDG/Spawn.h>
+
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +36,18 @@ bool spawn_lock_client()
         command = "swaylock";
     dbgln("WindowServer: locking via '{}'", command);
 
+    auto parsed = XDG::split_command_line(StringView { command, strlen(command) });
+    if (!parsed.has_value()) {
+        warnln("WindowServer: could not parse lock command '{}'", command);
+        return false;
+    }
+    auto arguments = parsed.release_value();
+    Vector<char*> c_argv;
+    c_argv.ensure_capacity(arguments.size() + 1);
+    for (auto& argument : arguments)
+        c_argv.unchecked_append(const_cast<char*>(argument.characters()));
+    c_argv.unchecked_append(nullptr);
+
     // Double-fork so the long-lived locker is reaped by init/systemd rather
     // than leaving a zombie in the compositor. The intermediate child stays in
     // our process group/session so the session supervisor's sweep can stop the
@@ -47,7 +61,7 @@ bool spawn_lock_client()
         pid_t grandchild = fork();
         if (grandchild != 0)
             _exit(grandchild < 0 ? 127 : 0);
-        execl("/bin/sh", "/bin/sh", "-c", command, static_cast<char*>(nullptr));
+        ::execvp(c_argv[0], c_argv.data());
         _exit(127);
     }
 

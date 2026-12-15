@@ -18,10 +18,9 @@
 #include <LibCore/ArgsParser.h>
 #include <LibMain/Main.h>
 #include <LibXDG/Autostart.h>
+#include <LibXDG/Spawn.h>
 
-#include <fcntl.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 static void spawn_entry(XDG::AutostartEntry const& entry)
 {
@@ -37,37 +36,11 @@ static void spawn_entry(XDG::AutostartEntry const& entry)
     if (argv.is_empty())
         return;
 
-    pid_t pid = ::fork();
-    if (pid < 0) {
-        warnln("sde-autostart: fork failed for {}: {}", entry.id, strerror(errno));
-        return;
-    }
-    if (pid > 0)
-        return;
-
-    // Detach into a new session so autostart apps outlive this launcher and do
-    // not inherit our controlling terminal or stdio.
-    (void)::setsid();
-    int devnull = ::open("/dev/null", O_RDWR);
-    if (devnull >= 0) {
-        (void)::dup2(devnull, STDIN_FILENO);
-        (void)::dup2(devnull, STDOUT_FILENO);
-        (void)::dup2(devnull, STDERR_FILENO);
-        if (devnull > STDERR_FILENO)
-            ::close(devnull);
-    }
-
+    Optional<ByteString> working_directory;
     if (entry.working_directory.has_value() && !entry.working_directory->is_empty())
-        (void)::chdir(entry.working_directory->characters());
-
-    Vector<char*> c_argv;
-    c_argv.ensure_capacity(argv.size() + 1);
-    for (auto& arg : argv)
-        c_argv.unchecked_append(const_cast<char*>(arg.characters()));
-    c_argv.unchecked_append(nullptr);
-
-    ::execvp(c_argv[0], c_argv.data());
-    _exit(127);
+        working_directory = entry.working_directory;
+    if (auto result = XDG::spawn_detached(argv, move(working_directory)); result.is_error())
+        warnln("sde-autostart: could not launch {}: {}", entry.id, result.error());
 }
 
 ErrorOr<int> serenity_main(Main::Arguments arguments)

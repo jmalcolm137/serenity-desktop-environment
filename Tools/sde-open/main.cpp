@@ -21,11 +21,9 @@
 #include <LibXDG/MimeApps.h>
 #include <LibXDG/MimeDatabase.h>
 #include <LibXDG/RecentlyUsed.h>
+#include <LibXDG/Spawn.h>
 
-#include <fcntl.h>
 #include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
 
 static ErrorOr<int> spawn_desktop_entry(XDG::DesktopEntry const& entry, Vector<ByteString> const& targets)
 {
@@ -42,33 +40,11 @@ static ErrorOr<int> spawn_desktop_entry(XDG::DesktopEntry const& entry, Vector<B
     for (auto& arg : expanded)
         argv.append(move(arg));
 
-    pid_t pid = ::fork();
-    if (pid < 0)
-        return Error::from_errno(errno);
-    if (pid > 0)
-        return 0;
-
-    (void)::setsid();
-    int devnull = ::open("/dev/null", O_RDWR);
-    if (devnull >= 0) {
-        (void)::dup2(devnull, STDIN_FILENO);
-        (void)::dup2(devnull, STDOUT_FILENO);
-        (void)::dup2(devnull, STDERR_FILENO);
-        if (devnull > STDERR_FILENO)
-            ::close(devnull);
-    }
-
+    Optional<ByteString> working_directory;
     if (!entry.path.is_empty())
-        (void)::chdir(entry.path.characters());
-
-    Vector<char*> c_argv;
-    c_argv.ensure_capacity(argv.size() + 1);
-    for (auto& arg : argv)
-        c_argv.unchecked_append(const_cast<char*>(arg.characters()));
-    c_argv.unchecked_append(nullptr);
-
-    ::execvp(c_argv[0], c_argv.data());
-    _exit(127);
+        working_directory = entry.path;
+    TRY(XDG::spawn_detached(argv, move(working_directory)));
+    return 0;
 }
 
 ErrorOr<int> serenity_main(Main::Arguments arguments)

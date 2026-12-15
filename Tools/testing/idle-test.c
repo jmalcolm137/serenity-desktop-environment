@@ -99,14 +99,14 @@ int main(int argc, char** argv)
         }
     }
 
-    struct wl_display* display = wl_display_connect(nullptr);
+    struct wl_display* display = wl_display_connect(NULL);
     if (!display) {
         fprintf(stderr, "idle-test: cannot connect to the compositor\n");
         return 1;
     }
 
     struct wl_registry* registry = wl_display_get_registry(display);
-    wl_registry_add_listener(registry, &registry_listener, nullptr);
+    wl_registry_add_listener(registry, &registry_listener, NULL);
     wl_display_roundtrip(display);
 
     if (!compositor || !seat) {
@@ -132,7 +132,7 @@ int main(int argc, char** argv)
             return 1;
         }
         struct ext_idle_notification_v1* notif = ext_idle_notifier_v1_get_idle_notification(idle_notifier, (uint32_t)timeout, seat);
-        ext_idle_notification_v1_add_listener(notif, &notif_listener, nullptr);
+        ext_idle_notification_v1_add_listener(notif, &notif_listener, NULL);
         printf("IDLE-TEST: notification timeout=%d\n", timeout);
         fflush(stdout);
     }
