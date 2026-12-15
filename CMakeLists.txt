@@ -56,6 +56,7 @@ add_compile_options(
     -Wno-c23-extensions
     -Wno-unused-private-field
     -Wno-attributes
+    -Wno-maybe-uninitialized
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-literal-suffix>
 )
 if (SDE_WARNINGS_AS_ERRORS)
