@@ -22,6 +22,24 @@ COMP="${SDE_COMPOSITOR_BIN:-$SDE_ROOT/build/WindowServer/WindowServer}"
 
 : "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR must be set (log in to a proper session)}"
 
+# Session IPC sockets live in the user's private runtime directory, never in a
+# shared /tmp/session path. Export the override before any service starts so
+# every client and the LaunchServer agree on the same directory.
+if [[ -z "${LIBWM_SESSION_DIR:-}" ]]; then
+    LIBWM_SESSION_DIR="$XDG_RUNTIME_DIR/sde-session"
+fi
+if [[ -L "$LIBWM_SESSION_DIR" ]] || { [[ -e "$LIBWM_SESSION_DIR" ]] && [[ ! -d "$LIBWM_SESSION_DIR" ]]; }; then
+    echo "error: LIBWM_SESSION_DIR '$LIBWM_SESSION_DIR' is not a private directory" >&2
+    exit 1
+fi
+mkdir -p "$LIBWM_SESSION_DIR"
+chmod 0700 "$LIBWM_SESSION_DIR"
+if [[ "$(stat -c '%u' "$LIBWM_SESSION_DIR" 2>/dev/null || true)" != "$(id -u)" ]]; then
+    echo "error: LIBWM_SESSION_DIR '$LIBWM_SESSION_DIR' is not owned by the current user" >&2
+    exit 1
+fi
+export LIBWM_SESSION_DIR
+
 # A display manager (SDDM) discards the session's stdout, so when there is no
 # terminal, log to a file. Diagnose a failed login with:
 #   cat ~/.local/state/sde/session.log

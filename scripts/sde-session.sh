@@ -51,6 +51,21 @@ SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
 
+# Default the session IPC directory to the user's private runtime directory
+# when the caller (e.g. the installed sde-session launcher) did not export it.
+if [[ -z "${LIBWM_SESSION_DIR:-}" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    LIBWM_SESSION_DIR="$XDG_RUNTIME_DIR/sde-session"
+fi
+if [[ -n "${LIBWM_SESSION_DIR:-}" ]]; then
+    if [[ -L "$LIBWM_SESSION_DIR" ]] || { [[ -e "$LIBWM_SESSION_DIR" ]] && [[ ! -d "$LIBWM_SESSION_DIR" ]]; }; then
+        echo "SDE session: error: LIBWM_SESSION_DIR '$LIBWM_SESSION_DIR' is not a private directory" >&2
+        exit 1
+    fi
+    mkdir -p "$LIBWM_SESSION_DIR"
+    chmod 0700 "$LIBWM_SESSION_DIR"
+    export LIBWM_SESSION_DIR
+fi
+
 # Session policy (R6): $XDG_CONFIG_HOME/sde/session.conf (KEY=value lines), the
 # session sibling of WindowServer.ini (same state directory; see
 # docs/14-r4.4-config.md §1). Precedence is environment > file > built-in default,

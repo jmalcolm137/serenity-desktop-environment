@@ -124,10 +124,12 @@ headless tests use it so they cannot disturb a live session).
 ### 2.5 Session runtime directory, `/res`, `/etc`, `/bin`
 
 - `/tmp/session/%sid/portal/…` is computed by
-  `Core::SessionManagement::parse_path_with_sid()`. On Linux `root_session_id()`
-  is always **0**, so `%sid` → `/tmp/session/0`; the `LIBWM_SESSION_DIR` seam
-  relocates the whole directory (used by the tests so they never touch a live
-  session).
+  `Core::SessionManagement::parse_path_with_sid()`. On Linux the session
+  supervisor exports `LIBWM_SESSION_DIR=$XDG_RUNTIME_DIR/sde-session` (a private
+  `0700` directory), and the host-side lookup also prefers
+  `$XDG_RUNTIME_DIR/sde-session` when no override is set. `LIBWM_SESSION_DIR`
+  remains the explicit seam for tests and embedding; it never falls back to the
+  old shared `/tmp/session/0` when a runtime directory exists.
 - The SerenityOS resource tree (`/res`, `/etc`, `/bin`) is redirected to a host
   tree via `SERENITY_RES_ROOT` / `LIBWM_DEFAULT_RES`, and `/bin/X` handler paths
   map to host binaries (`Process::resolve_executable_path`, `LIBWM_APP_BIN_DIR`).
