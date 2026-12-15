@@ -208,9 +208,9 @@ export SDE_PORTAL_CHOOSER="${SDE_PORTAL_CHOOSER:-$(portal_dialog ScreenCastChoos
 . "$SDE_ROOT/scripts/sde-accessibility.sh"
 sde_export_at_spi_bus
 
-# Super+L locks the session by spawning $SDE_LOCK_CMD (default: swaylock), a
-# standard ext-session-lock-v1 client. See docs/11-r4-implementation-plan.md §9.
-export SDE_LOCK_CMD="${SDE_LOCK_CMD:-swaylock}"
+# Super+L locks the session by spawning the locker selected by sde-session.sh:
+# $SDE_LOCK_CMD if set, else the built native sde-lock, else swaylock. See
+# docs/11-r4-implementation-plan.md §9.
 
 # Idle-to-lock after this many seconds (0 disables). Uses the portable sde-idle
 # daemon (a plain ext-idle-notify-v1 client). Build it with scripts/build-tools.sh.

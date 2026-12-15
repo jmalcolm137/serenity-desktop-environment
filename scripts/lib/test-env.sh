@@ -48,6 +48,11 @@ mkdir -p "$_sde_test_env_dir/session/portal"
 chmod 700 "${TMPDIR:-/tmp}/sde-standalone-$(id -u)" 2>/dev/null || true
 export LIBWM_SESSION_DIR="$_sde_test_env_dir/session"
 export SDE_HEARTBEAT_FILE="$_sde_test_env_dir/heartbeat"
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+    mkdir -p "$_sde_test_env_dir/run"
+    chmod 700 "$_sde_test_env_dir/run"
+    export XDG_RUNTIME_DIR="$_sde_test_env_dir/run"
+fi
 unset _sde_test_env_dir
 
 # No X server (Xwayland's display names are global, so a test's would compete with

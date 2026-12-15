@@ -47,7 +47,14 @@ if [[ -z "${LIBWM_WM_PORTAL_PATH:-}" ]]; then
     LIBWM_WM_PORTAL_PATH="$XDG_RUNTIME_DIR/sde-nested-wm-$SESSION_DISPLAY"
 fi
 export LIBWM_WM_PORTAL_PATH
-export SDE_LOCK_CMD="${SDE_LOCK_CMD:-swaylock}"
+if [[ -z "${SDE_LOCK_CMD:-}" ]]; then
+    if [[ -x "$SDE_ROOT/build/tools/sde-lock" ]]; then
+        SDE_LOCK_CMD="$SDE_ROOT/build/tools/sde-lock"
+    else
+        SDE_LOCK_CMD=swaylock
+    fi
+fi
+export SDE_LOCK_CMD
 export SDE_SESSION_IDLE_SECONDS="${SDE_SESSION_IDLE_SECONDS:-0}"
 # Seed a fresh state directory with the intended default wallpaper, as
 # start-sde-session.sh does: the compositor resolves a bare name under

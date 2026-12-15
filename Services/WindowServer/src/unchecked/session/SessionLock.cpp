@@ -11,7 +11,10 @@
 #include "SessionLock.h"
 #include "Idle.h"
 
+#include <errno.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "unchecked/Wlroots.h"
@@ -21,7 +24,7 @@
 // telling the client the session is locked, and must not deliver input to normal
 // clients while locked.
 
-void spawn_lock_client()
+bool spawn_lock_client()
 {
     // A standard ext-session-lock-v1 client, so any conformant locker works.
     // swaylock is the default; override with SDE_LOCK_CMD (gtklock, hyprlock, a
@@ -30,10 +33,63 @@ void spawn_lock_client()
     if (!command || !*command)
         command = "swaylock";
     dbgln("WindowServer: locking via '{}'", command);
-    if (fork() == 0) {
+
+    // Double-fork so the long-lived locker is reaped by init/systemd rather
+    // than leaving a zombie in the compositor. The intermediate child stays in
+    // our process group/session so the session supervisor's sweep can stop the
+    // locker on logout; only the intermediate is waited for here.
+    pid_t pid = fork();
+    if (pid < 0) {
+        warnln("WindowServer: could not fork lock client '{}': {}", command, strerror(errno));
+        return false;
+    }
+    if (pid == 0) {
+        pid_t grandchild = fork();
+        if (grandchild != 0)
+            _exit(grandchild < 0 ? 127 : 0);
         execl("/bin/sh", "/bin/sh", "-c", command, static_cast<char*>(nullptr));
         _exit(127);
     }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno == EINTR)
+            continue;
+        warnln("WindowServer: could not reap lock launcher: {}", strerror(errno));
+        return false;
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        warnln("WindowServer: lock launcher failed (status {})", status);
+        return false;
+    }
+    return true;
+}
+
+static void update_lock_backdrop(Server& server)
+{
+    if (!server.overlay_tree)
+        return;
+    wlr_box box { };
+    wlr_output_layout_get_box(server.output_layout, nullptr, &box);
+    int width = max(1, box.width);
+    int height = max(1, box.height);
+    if (!server.lock.backdrop) {
+        float const black[4] = { 0, 0, 0, 1 };
+        server.lock.backdrop = wlr_scene_rect_create(server.overlay_tree, width, height, black);
+        if (!server.lock.backdrop)
+            return;
+    }
+    wlr_scene_rect_set_size(server.lock.backdrop, width, height);
+    wlr_scene_node_set_position(&server.lock.backdrop->node, box.x, box.y);
+    wlr_scene_node_set_enabled(&server.lock.backdrop->node, true);
+}
+
+static void destroy_lock_backdrop(LockState& lock)
+{
+    if (!lock.backdrop)
+        return;
+    wlr_scene_node_destroy(&lock.backdrop->node);
+    lock.backdrop = nullptr;
 }
 
 static LockSurface* lock_surface_for_output(Server& server, wlr_output* output)
@@ -73,6 +129,7 @@ void reconfigure_lock_surface(Server& server, wlr_output* output)
     lock->configured_size = wanted;
     wlr_box box { };
     wlr_output_layout_get_box(server.output_layout, output, &box);
+    update_lock_backdrop(server);
     dbgln("WindowServer: lock surface re-configured for '{}' {}x{}", output->name ? output->name : "?", wanted.width(), wanted.height());
     if (lock->scene)
         wlr_scene_node_set_position(&lock->scene->buffer->node, box.x, box.y);
@@ -94,9 +151,10 @@ static void lock_surface_commit(wl_listener* listener, void*)
     int covered = 0;
     for (auto& candidate : server.lock.surfaces)
         covered += candidate->configured ? 1 : 0;
-    if (server.lock.lock && !server.lock.locked && covered >= static_cast<int>(server.outputs.size())) {
+    if (server.lock.lock && !server.lock.locked_event_sent && covered >= static_cast<int>(server.outputs.size())) {
         wlr_session_lock_v1_send_locked(server.lock.lock);
         server.lock.locked = true;
+        server.lock.locked_event_sent = true;
         // No idle action (DPMS off, a second lock, ...) while locked.
         refresh_idle_inhibit(server);
         // R5 IME: no text input on the lock screen.
@@ -163,9 +221,12 @@ static void session_lock_unlock(wl_listener* listener, void*)
     server = wl_container_of(listener, server, lock.unlock);
     dbgln("WindowServer: session unlocked");
     clear_pending_lock_keys();
+    server->lock.unlock_requested = true;
     // wlroots destroys the lock surfaces (and our per-surface handlers clean them
     // up) as the client destroys the lock right after this signal.
     server->lock.locked = false;
+    server->lock.locked_event_sent = false;
+    destroy_lock_backdrop(server->lock);
     refresh_idle_inhibit(*server);
 }
 
@@ -173,13 +234,36 @@ static void session_lock_destroy(wl_listener* listener, void*)
 {
     Server* server = nullptr;
     server = wl_container_of(listener, server, lock.destroy);
+    bool const was_locked = server->lock.locked;
+    bool const explicit_unlock = server->lock.unlock_requested;
     // By now wlroots has destroyed every lock surface (their handlers removed
     // them). Unlink our lock listeners so wlroots' final assertions pass.
     wl_list_remove(&server->lock.new_surface.link);
     wl_list_remove(&server->lock.unlock.link);
     wl_list_remove(&server->lock.destroy.link);
     server->lock.lock = nullptr;
+    server->lock.unlock_requested = false;
+
+    if (was_locked && !explicit_unlock) {
+        // The locker crashed or lost its connection while the session was
+        // locked. Never fail open: keep the session locked and covered, and try
+        // the configured locker once more.
+        dbgln("WindowServer: locker disconnected while locked; keeping the session locked");
+        server->lock.locked = true;
+        server->lock.locked_event_sent = false;
+        update_lock_backdrop(*server);
+        clear_pending_lock_keys();
+        if (!server->lock.respawn_attempted) {
+            server->lock.respawn_attempted = true;
+            if (!spawn_lock_client())
+                warnln("WindowServer: could not respawn the lock client; session remains locked");
+        }
+        return;
+    }
+
     server->lock.locked = false;
+    server->lock.locked_event_sent = false;
+    destroy_lock_backdrop(server->lock);
     refresh_idle_inhibit(*server);
 }
 
@@ -194,6 +278,10 @@ static void session_lock_new_lock(wl_listener* listener, void* data)
     }
     dbgln("WindowServer: session lock requested");
     server->lock.lock = lock;
+    server->lock.unlock_requested = false;
+    server->lock.locked_event_sent = false;
+    server->lock.respawn_attempted = false;
+    update_lock_backdrop(*server);
     server->lock.new_surface.notify = session_lock_new_surface;
     wl_signal_add(&lock->events.new_surface, &server->lock.new_surface);
     server->lock.unlock.notify = session_lock_unlock;
@@ -220,4 +308,5 @@ void finish_session_lock(Server& server)
     remove_listener(server.lock.new_surface);
     remove_listener(server.lock.unlock);
     remove_listener(server.lock.destroy);
+    destroy_lock_backdrop(server.lock);
 }

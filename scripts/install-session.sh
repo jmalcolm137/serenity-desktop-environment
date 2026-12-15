@@ -92,9 +92,9 @@ echo "==> done. Log out and pick \"Serenity Desktop Environment\" at the login s
 echo "    Keep another session (e.g. Plasma) and a VT (Ctrl+Alt+F2) as an escape hatch."
 echo "    Verify the compositor is built: scripts/build-window-server.sh"
 
-if ! command -v swaylock >/dev/null 2>&1; then
+if [[ ! -x "$SDE_ROOT/build/tools/sde-lock" ]] && ! command -v swaylock >/dev/null 2>&1; then
     echo
-    echo "note: no lock client found (swaylock). Idle-to-lock (default 300s) and"
-    echo "      Super+L will do nothing until one is installed, or set 'lock_command'"
-    echo "      in \$XDG_CONFIG_HOME/sde/session.conf (or install swaylock)."
+    echo "note: no lock client found (neither the SDE sde-lock nor swaylock)."
+    echo "      Idle-to-lock (default 300s) and Super+L will do nothing until one is"
+    echo "      built/installed, or set 'lock_command' in \$XDG_CONFIG_HOME/sde/session.conf."
 fi

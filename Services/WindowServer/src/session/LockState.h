@@ -12,7 +12,11 @@
 struct LockState {
     wlr_session_lock_manager_v1* manager { nullptr };
     wlr_session_lock_v1* lock { nullptr };
+    wlr_scene_rect* backdrop { nullptr };
     bool locked { false };
+    bool locked_event_sent { false };
+    bool unlock_requested { false };
+    bool respawn_attempted { false };
     Vector<NonnullOwnPtr<LockSurface>> surfaces;
     wl_listener new_lock { };
     wl_listener new_surface { };

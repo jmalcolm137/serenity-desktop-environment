@@ -299,6 +299,34 @@ else
     echo "  note: sde-lock is not built; skipping the native locker phase"
 fi
 
+echo "== (E) a locker crash keeps the session locked, and a new locker can replace it =="
+SDE_LOCK_CMD=/bin/false start_compositor lock-e 1
+env WAYLAND_DISPLAY=lock-e "$TOOLS_BUILD/lock-test" --no-unlock > "$RUNTIME/lock-e.log" 2>&1 &
+LOSS_PID=$!
+for _ in $(seq 1 80); do
+    grep -qF "WindowServer: session locked" "$RUNTIME/comp-lock-e.log" 2>/dev/null && break
+    sleep 0.1
+done
+sleep 0.2
+kill -KILL "$LOSS_PID" 2>/dev/null || true
+wait "$LOSS_PID" 2>/dev/null || true
+for _ in $(seq 1 50); do
+    grep -qF "WindowServer: locker disconnected while locked" "$RUNTIME/comp-lock-e.log" 2>/dev/null && break
+    sleep 0.1
+done
+check "WindowServer: locker disconnected while locked" "$RUNTIME/comp-lock-e.log"
+if grep -qF "WindowServer: session unlocked" "$RUNTIME/comp-lock-e.log"; then
+    echo "  FAIL: a crashed locker unlocked the session"
+    fail=1
+else
+    echo "  ok: a crashed locker leaves the session locked"
+fi
+env WAYLAND_DISPLAY=lock-e timeout 15 "$TOOLS_BUILD/lock-test" --hold 300 > "$RUNTIME/lock-e2.log" 2>&1 || true
+sleep 0.5
+check "LOCK-TEST: locked" "$RUNTIME/lock-e2.log"
+check "WindowServer: session unlocked" "$RUNTIME/comp-lock-e.log"
+stop_compositor
+
 if [[ "$fail" -ne 0 ]]; then
     echo "==> session-lock test FAILED"
     exit 1

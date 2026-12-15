@@ -8,7 +8,7 @@
 
 #include "Compositor.h"
 
-void spawn_lock_client();
+bool spawn_lock_client();
 LockSurface* lock_surface_at_cursor(Server& server);
 void reconfigure_lock_surface(Server& server, wlr_output* output);
 
