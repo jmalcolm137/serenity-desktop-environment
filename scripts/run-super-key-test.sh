@@ -46,7 +46,7 @@ TAPS="$(grep -c 'Super tapped' "$RUNTIME/comp.log" || true)"
 MINIMIZE="$(grep -c 'minimize animation' "$RUNTIME/comp.log" || true)"
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== Super key ==="
 grep -E "Super tapped|minimize animation" "$RUNTIME/comp.log" || true

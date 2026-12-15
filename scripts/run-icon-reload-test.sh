@@ -54,7 +54,7 @@ env WAYLAND_DISPLAY="$SOCK" "$VI" --extent "$WIDTH" "$HEIGHT" \
 sleep 0.5
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== Ctrl+Super+Shift+I (reload icon bitmaps) ==="
 grep "reloaded icon bitmaps" "$RUNTIME/comp.log" || true

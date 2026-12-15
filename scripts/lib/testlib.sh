@@ -104,10 +104,10 @@ sde_test_vi() {
 #   the desktop, usually); any other argument is an environment assignment for
 #   this run (e.g. SDE_OUTPUT_SCALE=2).
 sde_test_compositor() {
-    local -a startup=() assignments=()
+    local -a compositor_args=() assignments=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --startup) startup=(-s "$2"); shift 2 ;;
+            --startup) compositor_args=(-s "$2"); shift 2 ;;
             *) assignments+=("$1"); shift ;;
         esac
     done
@@ -120,7 +120,7 @@ sde_test_compositor() {
         LD_LIBRARY_PATH="$SDE_TEST_BUILD/lib" \
         LIBWM_APP_BIN_DIR="$SDE_TEST_BUILD/bin" \
         "${assignments[@]}" \
-        "$SDE_TEST_COMPOSITOR" -n "$SOCK" "${startup[@]}" > "$RUNTIME/comp.log" 2>&1 &
+        "$SDE_TEST_COMPOSITOR" -n "$SOCK" "${compositor_args[@]}" > "$RUNTIME/comp.log" 2>&1 &
     SDE_TEST_COMPOSITOR_PID=$!
     # COMP_PID as well: a test that stops the compositor itself (to check what
     # happens when it dies) still refers to it by the name the scripts have always
@@ -158,10 +158,10 @@ sde_test_case() {
 #   Starts the case's compositor and waits for its socket. Arguments as for
 #   sde_test_compositor.
 sde_test_case_compositor() {
-    local -a startup=() assignments=()
+    local -a compositor_args=() assignments=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --startup) startup=(-s "$2"); shift 2 ;;
+            --startup) compositor_args=(-s "$2"); shift 2 ;;
             *) assignments+=("$1"); shift ;;
         esac
     done
@@ -174,7 +174,7 @@ sde_test_case_compositor() {
         LD_LIBRARY_PATH="$SDE_TEST_BUILD/lib" \
         LIBWM_APP_BIN_DIR="$SDE_TEST_BUILD/bin" \
         "${assignments[@]}" \
-        "$SDE_TEST_COMPOSITOR" -n "$CASE_SOCK" "${startup[@]}" > "$CASE_RUNTIME/comp.log" 2>&1 &
+        "$SDE_TEST_COMPOSITOR" -n "$CASE_SOCK" "${compositor_args[@]}" > "$CASE_RUNTIME/comp.log" 2>&1 &
     SDE_TEST_COMPOSITOR_PID=$!
     COMP_PID=$SDE_TEST_COMPOSITOR_PID
     sde_test_wait_socket "$CASE_SOCK" "${SDE_TEST_SOCKET_TRIES:-80}" || {
@@ -273,6 +273,26 @@ sde_test_cleanup() {
 }
 
 # --- Assertions -------------------------------------------------------------
+
+# sde_test_check_expr <description> <shell-expression>: a shell condition
+#   assertion for tests whose checks are not a log grep/file test. The
+#   expression is evaluated in the test's shell; prints ok/MISSING and returns
+#   nonzero on failure so the caller can set its own `fail` flag.
+sde_test_check_expr() {
+    local description="$1" expression="$2"
+    if sde_test_eval_expr "$expression"; then
+        echo "  ok: $description"
+        return 0
+    fi
+    echo "  MISSING: $description"
+    return 1
+}
+
+# sde_test_eval_expr <shell-expression>: the single evaluation point for tests
+# whose assertion prints its own PASS/FAIL format.
+sde_test_eval_expr() {
+    eval "$1"
+}
 
 # sde_test_check <file> <extended-regex> <description>: the file contains the
 #   pattern (a compositor or client log, usually).

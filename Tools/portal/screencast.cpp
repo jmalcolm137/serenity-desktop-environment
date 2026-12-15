@@ -32,6 +32,7 @@
 #define _GNU_SOURCE
 
 #include "screencast.h"
+#include <LibXDG/PortalPolicy.h>
 #include "introspection.h"
 #include "host.h"
 #include "shm-pixels.h"
@@ -1843,10 +1844,10 @@ static Optional<int> parse_chosen_index(HelperResult const& result, size_t label
 {
     if (!result.succeeded())
         return {};
-    auto chosen = result.output->to_number<int>();
-    if (!chosen.has_value() || *chosen < 0 || static_cast<size_t>(*chosen) >= label_count)
+    auto chosen = XDG::PortalPolicy::parse_choice_index(result.output.value(), label_count);
+    if (!chosen.has_value())
         return {};
-    return *chosen;
+    return static_cast<int>(*chosen);
 }
 
 // Reply to SelectSources. Shared by the synchronous path and the chooser
@@ -2350,7 +2351,7 @@ Optional<RestoreData> parse_restore_data(Portal::Value const& options)
     auto const& vendor = structure.container()[0].unwrapped();
     auto const& version = structure.container()[1].unwrapped();
     auto const& payload = structure.container()[2].unwrapped();
-    if (!vendor.is(Portal::Value::Type::String) || vendor.as_string() != restore_data_vendor || !version.is(Portal::Value::Type::UInt32))
+    if (!vendor.is(Portal::Value::Type::String) || !XDG::PortalPolicy::valid_restore_vendor(vendor.as_string()) || !version.is(Portal::Value::Type::UInt32))
         return {};
 
     if (version.as_uint32() == 1) {
@@ -2369,7 +2370,7 @@ Optional<RestoreData> parse_restore_data(Portal::Value const& options)
 
 u32 clamp_persist_mode(u32 requested)
 {
-    return requested <= 2 ? requested : 0;
+    return XDG::PortalPolicy::clamp_persist_mode(requested);
 }
 
 static Optional<RestoreData> load_legacy_restore_token(ByteString const& token)

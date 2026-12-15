@@ -64,7 +64,7 @@ DISMISSED="$(grep -c 'dismissing client menus on an outside press' "$RUNTIME/com
 CLOSED="$(grep -c 'client menu closed' "$RUNTIME/comp.log" || true)"
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== client menus ==="
 grep -E "client menu opened|dismissing client menus|client menu closed" "$RUNTIME/comp.log" || true

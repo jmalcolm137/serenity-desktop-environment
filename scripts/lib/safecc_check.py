@@ -106,6 +106,7 @@ def is_sde_libgui(path, libgui_root):
 # of the strict checked SDE layer.
 CHECKED_SDE_SHARED = {
     "Libraries/LibXDG/Validation.cpp",
+    "Libraries/LibXDG/PortalPolicy.cpp",
 }
 
 

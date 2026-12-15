@@ -72,7 +72,7 @@ turned_off="$(grep -c 'cursor highlight off' "$RUNTIME/comp.log" || true)"
 taps="$(grep -c 'Super tapped' "$RUNTIME/comp.log" || true)"
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== cursor highlight (Super+H) ==="
 grep -E "cursor highlight (on|off)" "$RUNTIME/comp.log" || true

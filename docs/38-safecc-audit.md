@@ -158,7 +158,7 @@ The boundary migration is complete; the checked-layer expansion is ongoing:
   strict checked policy layer is `src/ConfigRules.cpp`,
   `src/shell/WindowRules.cpp`, `src/shell/StartupCommand.cpp`,
   `src/session/AppletLayout.cpp`, `src/session/SessionPolicy.cpp`, plus the
-  shared `Libraries/LibXDG/Validation.cpp`. `scripts/check-safecc.sh --scope sde`
+  shared `Libraries/LibXDG/Validation.cpp` and `Libraries/LibXDG/PortalPolicy.cpp`. `scripts/check-safecc.sh --scope sde`
   prints this exact list in the report on every run.
 - `scripts/check-safecc.sh --scope sde` (strict) reports **0 function safety
   diagnostics, 0 function allowlist refusals, 0 header safety diagnostics, and
@@ -183,8 +183,9 @@ unit tests, one module at a time):
 1. `session/SessionPolicy`: app-id validation and lock-loss decisions (done).
 2. `shell/StartupCommand`: `-s` command splitting (done).
 3. `input/InputPolicy`: idle-inhibit and lock key-forwarding decisions.
-4. `portal` validation/policy helpers: shared in `LibXDG/Validation` (done);
-   extract reply/decision parsing into checked unit-tested modules next.
+4. `portal` validation/policy helpers: shared in `LibXDG/Validation` and
+   `LibXDG/PortalPolicy` (done); extract reply/decision parsing for the remaining
+   portal status paths next.
 5. Sanitizer/fuzz coverage for portal D-Bus parsing and policy decisions:
    extend the existing fuzz drivers (`wayland-fuzz-test`, `data-device-fuzz-test`,
    `config-fuzz-test`) and add portal request/policy fuzz cases.

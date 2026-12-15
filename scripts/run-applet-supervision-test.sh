@@ -8,6 +8,7 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 SUPERVISOR="$SDE_ROOT/scripts/sde-supervise-applet.sh"
 
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-supervise.XXXXXX")"
@@ -15,7 +16,7 @@ chmod 700 "$RUNTIME"
 trap 'rm -rf "$RUNTIME"' EXIT
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== an applet that crashes is restarted ==="
 # Fails twice, then runs (so the third start is the one that stays up).

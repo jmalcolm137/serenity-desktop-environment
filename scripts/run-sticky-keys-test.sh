@@ -13,6 +13,7 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
 SERENITY="${SERENITY:-$LIBGUI_WAYLAND_ROOT/serenity}"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
@@ -105,7 +106,7 @@ ON_A="$(depressed_for "$ON_LOG" "$A")"
 ON_B="$(depressed_for "$ON_LOG" "$B")"
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== sticky keys: off (control) ==="
 grep -aE "sticky-keys-test: key=(30|48) press" "$OFF_LOG" || true

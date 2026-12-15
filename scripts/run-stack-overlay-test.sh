@@ -68,7 +68,7 @@ drawn="$(awk -v d="${diff_on:-0}" 'BEGIN { print (d > 100) ? 1 : 0 }')"
 gone="$(awk -v d="${diff_off:-999}" 'BEGIN { print (d < 50) ? 1 : 0 }')"
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== window-stack switch overlay ==="
 grep "window-stack switch overlay" "$RUNTIME/comp.log" || true

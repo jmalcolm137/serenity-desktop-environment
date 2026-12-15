@@ -9,6 +9,7 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 SUPERVISOR="$SDE_ROOT/scripts/sde-service-supervisor.sh"
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-service-supervisor.XXXXXX")"
 chmod 700 "$RUNTIME"
@@ -47,7 +48,7 @@ process_stopped() {
 }
 
 check() {
-    if eval "$2"; then
+    if sde_test_eval_expr "$2"; then
         echo "  ok: $1"
     else
         echo "  FAIL: $1"

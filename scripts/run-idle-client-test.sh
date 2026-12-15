@@ -51,7 +51,7 @@ COMMITS=$((COMMIT_AFTER - COMMIT_BEFORE))
 CPU_PCT="$(awk "BEGIN{printf \"%.1f\", ($CPU_B-$CPU_A)/$HZ/3*100}")"
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  FAIL: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== idle Terminal ==="
 echo "  configures in 3s: $CONFIGURES, commits in 3s: $COMMITS, CPU: ${CPU_PCT}%"

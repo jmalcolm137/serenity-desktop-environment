@@ -9,6 +9,7 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 HELPER="$SDE_ROOT/scripts/sde-accessibility.sh"
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-accessibility-env.XXXXXX")"
 chmod 700 "$RUNTIME"
@@ -29,7 +30,7 @@ export DBUS_SESSION_BUS_ADDRESS="unix:path=/tmp/fake-session-bus"
 
 fail=0
 check() {
-    if eval "$2"; then
+    if sde_test_eval_expr "$2"; then
         echo "  ok: $1"
     else
         echo "  FAIL: $1"

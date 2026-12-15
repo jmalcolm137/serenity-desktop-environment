@@ -15,6 +15,7 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 SANITIZE="${SDE_SANITIZE:-address}"
 SAN_BUILD="${SDE_SANITIZE_BUILD_DIR:-$SDE_ROOT/build-$SANITIZE}"
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-sanitizer.XXXXXX")"
@@ -42,7 +43,7 @@ COMP="$SAN_BUILD/WindowServer/WindowServer" "$SDE_ROOT/scripts/run-headless-test
 
 fail=0
 check() {
-    if eval "$2"; then
+    if sde_test_eval_expr "$2"; then
         echo "  ok: $1"
     else
         echo "  FAIL: $1"

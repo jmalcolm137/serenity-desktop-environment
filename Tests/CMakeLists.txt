@@ -255,6 +255,10 @@ add_sde_unit_test(libwm-xdg-validation-test SOURCE XdgValidationTest.cpp
     EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/Libraries/LibXDG/Validation.cpp")
 target_include_directories(libwm-xdg-validation-test PRIVATE "${CMAKE_SOURCE_DIR}/Libraries")
 
+add_sde_unit_test(libwm-portal-policy-test SOURCE PortalPolicyTest.cpp
+    EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/Libraries/LibXDG/PortalPolicy.cpp")
+target_include_directories(libwm-portal-policy-test PRIVATE "${CMAKE_SOURCE_DIR}/Libraries")
+
 # WifiApplet's NetworkManager client (NetworkManagerClient.h), against
 # Tools/mock-networkmanager on a private bus: actions, a slow, stuck, busy or
 # restarting NetworkManager, a bus that drops or is late, and that the applet's

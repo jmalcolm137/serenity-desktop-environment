@@ -81,7 +81,7 @@ presses="$(grep -c 'key down code_point=97' "$RUNTIME/app.log" 2>/dev/null || tr
 presses="${presses:-0}"
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== key-repeat ownership ==="
 echo "  presses received in 1200 ms: $presses (20/s would be ~20, doubled ~40)"

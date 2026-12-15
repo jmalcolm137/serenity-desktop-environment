@@ -10,6 +10,7 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
 SERENITY="${SERENITY:-$LIBGUI_WAYLAND_ROOT/serenity}"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
@@ -66,7 +67,7 @@ APP_PID=$!
 sleep 1
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 call() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Accessible.$method" "$@" 2>&1; }
 tcall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Text.$method" "$@" 2>&1; }
 acall() { local path="$1" method="$2"; shift 2; gdbus call --address "$DBUS_ADDRESS" --dest "$NAME" --object-path "$path" --method "org.a11y.atspi.Action.$method" "$@" 2>&1; }

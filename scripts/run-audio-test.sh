@@ -70,7 +70,7 @@ kill -TERM -- "-$COMP_PID" 2>/dev/null || kill "$COMP_PID" 2>/dev/null || true
 wait "$COMP_PID" 2>/dev/null || true
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== audio service ==="
 grep -E "spawned AudioServer|client connected|serenity-applet:Audio|PipeWire" "$RUNTIME/comp.log" | head || true

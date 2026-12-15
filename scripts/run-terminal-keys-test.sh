@@ -17,6 +17,7 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
 SERENITY="${SERENITY:-$LIBGUI_WAYLAND_ROOT/serenity}"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
@@ -165,7 +166,7 @@ TERM_PID=""
 
 failures=0
 check() {
-    if eval "$2"; then
+    if sde_test_eval_expr "$2"; then
         printf '%-52s PASS\n' "$1"
     else
         printf '%-52s FAIL\n' "$1"

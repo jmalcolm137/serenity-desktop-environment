@@ -23,6 +23,7 @@
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
 #include <LibThreading/Thread.h>
+#include <LibXDG/PortalPolicy.h>
 #include <LibXDG/Validation.h>
 
 #include <errno.h>
@@ -36,6 +37,21 @@
 #include <unistd.h>
 
 namespace Portal {
+
+Optional<bool> helper_result_to_access_decision(HelperResult const& result)
+{
+    if (!result.succeeded())
+        return {};
+    switch (XDG::PortalPolicy::parse_access_dialog_output(result.output.value())) {
+    case XDG::PortalPolicy::AccessDecision::Allow:
+        return true;
+    case XDG::PortalPolicy::AccessDecision::Deny:
+        return false;
+    case XDG::PortalPolicy::AccessDecision::Invalid:
+        return {};
+    }
+    return {};
+}
 
 Optional<ByteString> environment(StringView name)
 {

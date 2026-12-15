@@ -65,7 +65,7 @@ wait "$VK_PID" 2>/dev/null || true
 sde_test_stop_compositor 2>/dev/null || true
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== primary selection ==="
 check "the application's copy is readable as PRIMARY" "grep -q 'libwm-clipboard-hello' \"$RUNTIME/get-primary.out\""

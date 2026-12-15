@@ -37,7 +37,7 @@ kill -TERM -- "-$COMP_PID" 2>/dev/null || kill "$COMP_PID" 2>/dev/null || true
 wait "$COMP_PID" 2>/dev/null || true
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 echo "=== setting round-trip ==="
 grep -E "SETTING-TEST|host setting" "$RUNTIME/app.log" "$RUNTIME/comp.log" 2>/dev/null | head || true

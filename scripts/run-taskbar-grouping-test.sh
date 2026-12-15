@@ -39,6 +39,7 @@ fi
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 LIBGUI_WAYLAND_ROOT="${LIBGUI_WAYLAND_ROOT:-$SDE_ROOT/../libgui-wayland}"
 SERENITY="${SERENITY:-$LIBGUI_WAYLAND_ROOT/serenity}"
 BUILD="${BUILD:-$LIBGUI_WAYLAND_ROOT/build/lagom}"
@@ -144,7 +145,7 @@ echo "=== config + app id (grouping on) ==="
 grep -E "taskbar group-windows|app_id='" "$ON_LOG" | head -8 || true
 
 fail=0
-check() { if eval "$2"; then echo "  ok: $1"; else echo "  MISSING: $1"; fail=1; fi; }
+check() { sde_test_check_expr "$1" "$2" || fail=1; }
 
 # The option is parsed and conveyed to the Taskbar.
 check "grouping defaults off (config read as off)" "grep -q 'taskbar group-windows off' \"$OFF_LOG\""

@@ -28,7 +28,8 @@ add_library(sde-xdg STATIC
     RecentlyUsed.cpp
     SoundTheme.cpp
     Spawn.cpp
-    Validation.cpp)
+    Validation.cpp
+    PortalPolicy.cpp)
 
 target_include_directories(sde-xdg PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/.."

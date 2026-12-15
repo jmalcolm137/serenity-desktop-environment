@@ -11,6 +11,7 @@ set -euo pipefail
 
 SDE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$SDE_ROOT/scripts/lib/test-env.sh"
+. "$SDE_ROOT/scripts/lib/testlib.sh"
 if ! command -v makepkg >/dev/null 2>&1; then
     echo "SKIP: makepkg is not installed"
     exit 0
@@ -52,7 +53,7 @@ generate_srcinfo() {
 
 fail=0
 check() {
-    if eval "$2"; then
+    if sde_test_eval_expr "$2"; then
         echo "  ok: $1"
     else
         echo "  FAIL: $1"
