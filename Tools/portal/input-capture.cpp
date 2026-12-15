@@ -34,8 +34,6 @@
 #include <AK/Optional.h>
 #include <AK/StringView.h>
 #include <AK/Vector.h>
-#include <LibCore/Command.h>
-#include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Notifier.h>
 
@@ -264,27 +262,18 @@ Session* session_create(ByteString const& handle)
 
 // --- the permission prompt --------------------------------------------------
 
-// Only exact "0" (allow) and "1" (deny) are decisions. Malformed output is not
-// an approval; the caller replies with a non-zero portal response.
-Optional<u32> parse_dialog_response(StringView text)
+// Only exact "0" (allow) and "1" (deny) are decisions; the helper path rejects
+// malformed output, diagnostics, crashes and cancellation before we get here.
+Optional<Vector<ByteString>> access_prompt_arguments()
 {
-    text = text.trim_whitespace();
-    if (text == "0"sv)
-        return 0u;
-    if (text == "1"sv)
-        return 1u;
-    return {};
-}
-
-u32 run_access_prompt()
-{
-    auto dialog = Core::Environment::get("SDE_PORTAL_ACCESS_DIALOG"sv);
+    auto dialog = Portal::environment("SDE_PORTAL_ACCESS_DIALOG"sv);
     // No prompt configured: fail closed. The compositor's SDE_INPUT_CAPTURE gate
     // limits exposure, but it is not a substitute for the user's consent.
     if (!dialog.has_value() || dialog->is_empty())
-        return 2;
+        return {};
 
-    Vector<ByteString> arguments {
+    return Vector<ByteString> {
+        dialog.value(),
         "-t"sv,
         "Allow input capture?"sv,
         "-s"sv,
@@ -292,17 +281,6 @@ u32 run_access_prompt()
         "-b"sv,
         "An application wants to capture your input."sv,
     };
-
-    auto result = Core::command(dialog->to_byte_string(), arguments, {});
-    if (result.is_error())
-        return 2;
-
-    auto const& command_result = result.value();
-    if (command_result.exit_code != 0)
-        return 1;
-
-    StringView text { reinterpret_cast<char const*>(command_result.output.data()), command_result.output.size() };
-    return parse_dialog_response(text).value_or(2);
 }
 
 // --- D-Bus interface --------------------------------------------------------
@@ -353,25 +331,68 @@ void handle_call(Portal::MethodCall& call)
         }
 
         u32 const granted = requested & supported_capabilities;
+        auto finish_start = [](ByteString const& handle, u32 granted, u32 persist_mode, bool restored, auto& reply) {
+            auto* current = session_find(handle);
+            if (!current) {
+                reply.reply_response(2, {});
+                return;
+            }
+            current->capabilities = granted;
+
+            Portal::Dictionary results;
+            results.append(Portal::Value::Entry { ByteString { "capabilities"sv }, Portal::Value::make_variant(Portal::Value::make_uint32(granted)) });
+            results.append(Portal::Value::Entry { ByteString { "clipboard_enabled"sv }, Portal::Value::make_variant(Portal::Value::make_bool(current->clipboard_enabled)) });
+            if (persist_mode != 0) {
+                Screencast::RestoreData restore;
+                restore.types = granted;
+                results.append(Portal::Value::Entry { ByteString { "persist_mode"sv }, Portal::Value::make_variant(Portal::Value::make_uint32(persist_mode)) });
+                results.append(Portal::Value::Entry { ByteString { "restore_data"sv }, Portal::Value::make_variant(Screencast::make_restore_data(restore)) });
+            }
+            dbgln("xdg-desktop-portal-serenity: input capture session started (caps {}, restored {})", granted, restored);
+            reply.reply_response(0, results);
+        };
+
         // A restored (persisted) session skips the prompt.
-        u32 const response = restored ? 0 : run_access_prompt();
-        if (response != 0) {
-            call.reply_response(response, {});
+        if (restored) {
+            finish_start(session_handle, granted, persist_mode, true, call);
             return;
         }
-        session->capabilities = granted;
 
-        Portal::Dictionary results;
-        results.append(Portal::Value::Entry { ByteString { "capabilities"sv }, Portal::Value::make_variant(Portal::Value::make_uint32(granted)) });
-        results.append(Portal::Value::Entry { ByteString { "clipboard_enabled"sv }, Portal::Value::make_variant(Portal::Value::make_bool(session->clipboard_enabled)) });
-        if (persist_mode != 0) {
-            Screencast::RestoreData restore;
-            restore.types = granted;
-            results.append(Portal::Value::Entry { ByteString { "persist_mode"sv }, Portal::Value::make_variant(Portal::Value::make_uint32(persist_mode)) });
-            results.append(Portal::Value::Entry { ByteString { "restore_data"sv }, Portal::Value::make_variant(Screencast::make_restore_data(restore)) });
+        auto pending = call.take();
+        auto arguments = access_prompt_arguments();
+        if (!arguments.has_value()) {
+            pending->reply_response(2, {});
+            return;
         }
-        dbgln("xdg-desktop-portal-serenity: input capture session started (caps {}, restored {})", granted, restored);
-        call.reply_response(0, results);
+        call.run_helper(move(arguments.value()),
+            [pending, session_handle, granted, persist_mode](Portal::HelperResult result) {
+                auto decision = Portal::helper_result_to_access_decision(result);
+                if (!decision.has_value()) {
+                    pending->reply_response(result.cancelled ? 1u : 2u, {});
+                    return;
+                }
+                if (!*decision) {
+                    pending->reply_response(1, {});
+                    return;
+                }
+                auto* current = session_find(session_handle);
+                if (!current) {
+                    pending->reply_response(2, {});
+                    return;
+                }
+                current->capabilities = granted;
+                Portal::Dictionary results;
+                results.append(Portal::Value::Entry { ByteString { "capabilities"sv }, Portal::Value::make_variant(Portal::Value::make_uint32(granted)) });
+                results.append(Portal::Value::Entry { ByteString { "clipboard_enabled"sv }, Portal::Value::make_variant(Portal::Value::make_bool(current->clipboard_enabled)) });
+                if (persist_mode != 0) {
+                    Screencast::RestoreData restore;
+                    restore.types = granted;
+                    results.append(Portal::Value::Entry { ByteString { "persist_mode"sv }, Portal::Value::make_variant(Portal::Value::make_uint32(persist_mode)) });
+                    results.append(Portal::Value::Entry { ByteString { "restore_data"sv }, Portal::Value::make_variant(Screencast::make_restore_data(restore)) });
+                }
+                dbgln("xdg-desktop-portal-serenity: input capture session started (caps {}, restored {})", granted, false);
+                pending->reply_response(0, results);
+            });
         return;
     }
 

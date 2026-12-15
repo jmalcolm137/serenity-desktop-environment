@@ -22,6 +22,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
+#include <LibThreading/Thread.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -509,6 +510,106 @@ void arm_detached_reaper(DetachedCommand& command)
     command.reap_timer->start();
 }
 
+}
+
+namespace {
+
+struct BlockingTask final : public RefCounted<BlockingTask> {
+    Function<void()> work;
+    Function<void()> on_done;
+    RefPtr<Core::Notifier> notifier;
+    int read_fd { -1 };
+    bool completed { false };
+};
+
+Vector<NonnullRefPtr<BlockingTask>>& blocking_tasks()
+{
+    static Vector<NonnullRefPtr<BlockingTask>> tasks;
+    return tasks;
+}
+
+void drop_blocking_task(BlockingTask* task_pointer)
+{
+    auto& tasks = blocking_tasks();
+    for (size_t i = 0; i < tasks.size(); ++i) {
+        if (tasks[i].ptr() == task_pointer) {
+            tasks.remove(i);
+            return;
+        }
+    }
+}
+
+void complete_blocking_task(BlockingTask& task)
+{
+    if (task.completed)
+        return;
+    task.completed = true;
+    if (task.notifier)
+        task.notifier->close();
+    task.notifier = nullptr;
+    if (task.read_fd >= 0) {
+        ::close(task.read_fd);
+        task.read_fd = -1;
+    }
+
+    auto on_done = move(task.on_done);
+    Core::deferred_invoke([task_pointer = &task] { drop_blocking_task(task_pointer); });
+    if (on_done)
+        on_done();
+}
+
+void blocking_task_readable(BlockingTask& task)
+{
+    char buffer[16];
+    for (;;) {
+        ssize_t count = ::read(task.read_fd, buffer, sizeof(buffer));
+        if (count > 0)
+            continue;
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return;
+        break;
+    }
+    complete_blocking_task(task);
+}
+
+}
+
+void run_blocking_async(Function<void()> work, Function<void()> on_done)
+{
+    int fds[2];
+    if (::pipe2(fds, O_CLOEXEC | O_NONBLOCK) < 0) {
+        // No descriptors to signal completion with: run inline rather than lose
+        // the operation (only possible under descriptor exhaustion).
+        if (work)
+            work();
+        if (on_done)
+            on_done();
+        return;
+    }
+
+    auto task = adopt_ref(*new BlockingTask);
+    task->work = move(work);
+    task->on_done = move(on_done);
+    task->read_fd = fds[0];
+    auto* task_pointer = task.ptr();
+
+    task->notifier = Core::Notifier::construct(task->read_fd, Core::Notifier::Type::Read);
+    task->notifier->on_activation = [task_pointer] { blocking_task_readable(*task_pointer); };
+
+    auto thread = Threading::Thread::construct([task_pointer, write_fd = fds[1]]() -> intptr_t {
+        if (task_pointer->work)
+            task_pointer->work();
+        char done = 1;
+        while (::write(write_fd, &done, 1) < 0 && errno == EINTR) {
+        }
+        ::close(write_fd);
+        return 0;
+    }, "portal-worker"sv);
+    blocking_tasks().append(move(task));
+    thread->start();
+    thread->detach();
 }
 
 ErrorOr<void> spawn_async(Vector<ByteString> const& arguments)

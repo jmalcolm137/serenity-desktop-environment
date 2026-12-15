@@ -724,6 +724,15 @@ ErrorOr<NonnullRefPtr<Service>> Service::create(ByteString bus_name, ByteString 
 
 ErrorOr<NonnullRefPtr<Service>> Service::create_on_bus(DBusBusType bus_type, ByteString bus_name, ByteString object_path)
 {
+    // Worker threads (Portal::run_blocking_async) make optional D-Bus round
+    // trips off the event loop. libdbus needs its thread support initialized
+    // before any connection is shared across threads.
+    static bool const threads_initialized = [] {
+        dbus_threads_init_default();
+        return true;
+    }();
+    (void)threads_initialized;
+
     DBusError error;
     dbus_error_init(&error);
 
@@ -914,14 +923,13 @@ void MethodCall::run_helper(Vector<ByteString> arguments, Function<void(HelperRe
         (void)run_command_async(move(arguments), move(on_done));
         return;
     }
-    m_service->run_helper_for(*this, move(arguments), move(on_done));
+    // The request handle is the first argument of every impl portal dialog.
+    m_service->run_helper_for_handle(object_path_argument(0), move(arguments), move(on_done));
 }
 
-void Service::run_helper_for(MethodCall& call, Vector<ByteString> arguments, Function<void(HelperResult)> on_done)
+void Service::run_helper_for_handle(ByteString handle, Vector<ByteString> arguments, Function<void(HelperResult)> on_done)
 {
-    // The request handle is the first argument of every impl portal dialog. The
-    // caller (xdg-desktop-portal) closes it when the application exits.
-    auto handle = call.object_path_argument(0);
+    // The caller (xdg-desktop-portal) closes the handle when the application exits.
     auto request = adopt_ref(*new HelperRequest);
     request->handle = handle;
     if (!handle.is_empty())

@@ -367,16 +367,21 @@ code in the usual sense:
 
 These live in §5 and are plain backend work:
 
-- ~~**Async (non-blocking) dialogs**~~: **done**. Every dialog (FileChooser,
-  AppChooser, ScreenshotOverlay, ColorPicker, Print, Access, the USB portal's
-  Access, and the ScreenCast source chooser) runs through `run_command_async()`
-  with a deferred reply (`MethodCall::take()` → `DeferredReply`), so a modal dialog
-  no longer stalls the backend; the only synchronous helper left is the local
-  `lpstat` query. The helper is also reaped without blocking (`waitpid(WNOHANG)`,
-  polled off a short timer in the rare case the child outlives its stdout), so even
-  the teardown never stalls the loop. `scripts/run-portal-test.sh` proves it (a
-  2-second dialog open, another portal call answered in ~3ms), as does
-  `run-screencast-test.sh` for the chooser.
+- ~~**Async (non-blocking) dialogs**~~: **done**. Every interactive dialog
+  (FileChooser, AppChooser, ScreenshotOverlay, ColorPicker, Print, Access, the USB
+  portal's Access, InputCapture's Access, and the ScreenCast source chooser) runs
+  through `run_command_async()` with a deferred reply (`MethodCall::take()` →
+  `DeferredReply`), so a modal dialog no longer stalls the backend. Optional
+  blocking D-Bus round trips (the permission-store client in USB and logind's
+  inhibitor in Inhibit) run on a short-lived worker via
+  `Portal::run_blocking_async()`, so even a hung peer does not stall portal
+  requests. The only synchronous helper left is the local `lpstat` query. The
+  helper is also reaped without blocking (`waitpid(WNOHANG)`, polled off a short
+  timer in the rare case the child outlives its stdout), so even the teardown
+  never stalls the loop. `scripts/run-portal-test.sh` proves dialogs are
+  non-blocking, `run-input-capture-portal-test.sh` proves the InputCapture prompt
+  is non-blocking, and `run-usb-portal-test.sh` proves a slow permission store
+  does not block other calls; `run-screencast-test.sh` covers the chooser.
 - ~~**Permission-store integration**~~: **done**. The USB broker remembers its
   grants in the freedesktop permission store
   (`org.freedesktop.impl.portal.PermissionStore`) instead of a private file, so

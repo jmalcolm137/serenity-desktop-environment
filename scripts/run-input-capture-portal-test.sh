@@ -56,6 +56,9 @@ ALLOW="$RUNTIME/allow.sh"
 cat > "$ALLOW" <<EOF
 #!/usr/bin/env bash
 echo invoke \$@ >> "$RUNTIME/prompts.log"
+if [[ -f "$RUNTIME/slow-dialog" ]]; then
+    sleep 2
+fi
 if [[ -f "$RUNTIME/access-mode" ]]; then
     cat "$RUNTIME/access-mode"
 else
@@ -128,6 +131,29 @@ call org.freedesktop.impl.portal.InputCapture.CreateSession2 "$SESH_BAD" "org.sd
 bad_start="$(call org.freedesktop.impl.portal.InputCapture.Start "$REQ_BAD" "$SESH_BAD" "org.sde.Test" "" "{'capabilities': <uint32 3>}")"
 check "uint32 2" "$bad_start"
 rm -f "$RUNTIME/access-mode"
+
+echo "=== async access prompt ==="
+touch "$RUNTIME/slow-dialog"
+SESH_ASYNC="/org/freedesktop/portal/desktop/session/1/async"
+REQ_ASYNC="/org/freedesktop/portal/desktop/request/1/async"
+call org.freedesktop.impl.portal.InputCapture.CreateSession2 "$SESH_ASYNC" "org.sde.Test" "{}" >/dev/null
+call org.freedesktop.impl.portal.InputCapture.Start "$REQ_ASYNC" "$SESH_ASYNC" "org.sde.Test" "" "{'capabilities': <uint32 3>}" > "$RUNTIME/slow-start.out" 2>&1 &
+slow_start_pid=$!
+sleep 0.4
+start_ns="$(date +%s%N)"
+async_version="$(prop version)"
+elapsed_ms=$(( ($(date +%s%N) - start_ns) / 1000000 ))
+if [[ "$elapsed_ms" -lt 1000 ]]; then
+    echo "  ok: another portal call was answered in ${elapsed_ms}ms while the InputCapture prompt was open"
+else
+    echo "  FAIL: a portal call took ${elapsed_ms}ms while the InputCapture prompt was open"
+    fail=1
+fi
+check "uint32 2" "$async_version"
+wait "$slow_start_pid" 2>/dev/null || true
+check "capabilities" "$(cat "$RUNTIME/slow-start.out" 2>/dev/null || true)"
+check "uint32 3" "$(cat "$RUNTIME/slow-start.out" 2>/dev/null || true)"
+rm -f "$RUNTIME/slow-dialog"
 
 echo "=== zones ==="
 zones="$(call org.freedesktop.impl.portal.InputCapture.GetZones "$REQ" "$SESH" "org.sde.Test" "{}")"

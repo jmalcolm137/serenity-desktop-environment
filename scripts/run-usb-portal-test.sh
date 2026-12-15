@@ -68,7 +68,8 @@ stop_portal() {
     PORTAL_PID=""
     sleep 0.2
 }
-cleanup() { stop_portal; }
+STORE_FAKE_PID=""
+cleanup() { stop_portal; [[ -n "$STORE_FAKE_PID" ]] && kill "$STORE_FAKE_PID" 2>/dev/null || true; }
 trap cleanup EXIT
 
 call() { gdbus call --session --dest "$DEST" --object-path "$OBJ" --method "$@" 2>&1; }
@@ -174,6 +175,33 @@ start_portal SDE_PORTAL_USB=ask
 no_dialog="$(call $IFACE.AcquireDevices /h "" "org.sde.Test" "[('usb:3-1', {}, {})]" "{}")"
 stop_portal
 check "uint32 1" "$no_dialog"
+
+echo "=== a slow permission store does not block other portal calls ==="
+CASE=slow-store
+dbus-test-tool echo --name=org.freedesktop.impl.portal.PermissionStore --sleep-ms=800 > "$RUNTIME/store-fake.log" 2>&1 &
+STORE_FAKE_PID=$!
+sleep 0.3
+printf '0' > "$ANSWER_FILE"
+start_portal SDE_PORTAL_ACCESS_DIALOG="$ACCESS_DIALOG" SDE_PORTAL_USB=ask
+call $IFACE.AcquireDevices /h "" "org.sde.SlowStore" "[('usb:4-1', {}, {})]" "{}" > "$RUNTIME/slow-usb.out" 2>&1 &
+slow_usb_pid=$!
+sleep 0.2
+start_ns="$(date +%s%N)"
+slow_version="$(call org.freedesktop.DBus.Properties.Get $IFACE version)"
+elapsed_ms=$(( ($(date +%s%N) - start_ns) / 1000000 ))
+if [[ "$elapsed_ms" -lt 600 ]]; then
+    echo "  ok: another portal call was answered in ${elapsed_ms}ms during a slow permission-store lookup"
+else
+    echo "  FAIL: a portal call took ${elapsed_ms}ms during a slow permission-store lookup"
+    fail=1
+fi
+check "uint32 1" "$slow_version"
+wait "$slow_usb_pid" 2>/dev/null || true
+check "uint32 0" "$(cat "$RUNTIME/slow-usb.out" 2>/dev/null || true)"
+kill "$STORE_FAKE_PID" 2>/dev/null || true
+wait "$STORE_FAKE_PID" 2>/dev/null || true
+STORE_FAKE_PID=""
+stop_portal
 
 echo "=== an empty request is an error, not a denial ==="
 CASE=empty

@@ -42,6 +42,7 @@ namespace {
 using Portal::HelperResult;
 
 constexpr StringView usb_interface = "org.freedesktop.impl.portal.Usb"sv;
+Portal::Service* s_service { nullptr };
 
 struct RequestedDevice {
     ByteString id;
@@ -213,49 +214,82 @@ void handle_acquire_devices(Portal::MethodCall& call)
         return;
     }
 
-    // "ask": honour a remembered grant, else prompt once for all of them.
-    bool all_remembered = true;
-    for (auto const& device : requested) {
-        bool remembered_writable = false;
-        if (!remembered_grant(app_id, device.id, remembered_writable) || (device.writable && !remembered_writable))
-            all_remembered = false;
-    }
-    if (all_remembered) {
-        reply_acquire_devices(pending, requested, true, app_id, policy);
-        return;
-    }
+    struct LookupState final : public RefCounted<LookupState> {
+        ByteString handle;
+        ByteString app_id;
+        ByteString policy;
+        Vector<RequestedDevice> requested;
+        bool all_remembered { true };
+    };
+    auto handle = call.object_path_argument(0);
+    auto state = adopt_ref(*new LookupState);
+    state->handle = handle;
+    state->app_id = app_id;
+    state->policy = policy;
+    state->requested = move(requested);
 
-    auto dialog = Portal::environment("SDE_PORTAL_ACCESS_DIALOG"sv);
-    if (!dialog.has_value() || dialog->is_empty()) {
-        dbgln("usb: no SDE_PORTAL_ACCESS_DIALOG; refusing {} device(s) for '{}'", requested.size(), app_id);
-        reply_acquire_devices(pending, requested, false, app_id, policy);
-        return;
-    }
+    // "ask": honour a remembered grant, else prompt once for all of them. The
+    // permission-store round trip (and legacy migration) runs on a worker so a
+    // slow or hung store never stalls the portal event loop.
+    Portal::run_blocking_async(
+        [state] {
+            for (auto const& device : state->requested) {
+                bool remembered_writable = false;
+                if (!remembered_grant(state->app_id, device.id, remembered_writable) || (device.writable && !remembered_writable))
+                    state->all_remembered = false;
+            }
+        },
+        [pending, state] {
+            if (state->all_remembered) {
+                reply_acquire_devices(pending, state->requested, true, state->app_id, state->policy);
+                return;
+            }
 
-    StringBuilder list;
-    for (auto const& device : requested) {
-        if (list.length())
-            list.append('\n');
-        list.append(device.id);
-    }
+            auto dialog = Portal::environment("SDE_PORTAL_ACCESS_DIALOG"sv);
+            if (!dialog.has_value() || dialog->is_empty()) {
+                dbgln("usb: no SDE_PORTAL_ACCESS_DIALOG; refusing {} device(s) for '{}'", state->requested.size(), state->app_id);
+                reply_acquire_devices(pending, state->requested, false, state->app_id, state->policy);
+                return;
+            }
 
-    // The permission prompt is user-interactive: ask it without blocking the
-    // backend (docs/15 §6.6), then reply from the continuation.
-    auto arguments = Vector<ByteString> { dialog.value(), "-t", ByteString { "Allow USB access?" }, "-s", app_id, "-b", list.to_byte_string() };
-    call.run_helper(move(arguments), [pending, requested = move(requested), app_id, policy](HelperResult result) {
-        bool granted = result.succeeded() && result.output.value() == "0"sv;
-        if (granted) {
-            for (auto const& device : requested)
-                remember_grant(app_id, device.id, device.writable);
-        }
-        reply_acquire_devices(pending, requested, granted, app_id, policy);
-    });
+            StringBuilder list;
+            for (auto const& device : state->requested) {
+                if (list.length())
+                    list.append('\n');
+                list.append(device.id);
+            }
+
+            auto arguments = Vector<ByteString> { dialog.value(), "-t", ByteString { "Allow USB access?" }, "-s", state->app_id, "-b", list.to_byte_string() };
+            if (!s_service) {
+                reply_acquire_devices(pending, state->requested, false, state->app_id, state->policy);
+                return;
+            }
+            // The permission prompt is user-interactive: ask it without blocking
+            // the backend (docs/15 §6.6), then persist the grant before replying.
+            s_service->run_helper_for_handle(state->handle, move(arguments),
+                [pending, state](HelperResult result) {
+                    bool granted = result.succeeded() && result.output.value() == "0"sv;
+                    if (!granted) {
+                        reply_acquire_devices(pending, state->requested, false, state->app_id, state->policy);
+                        return;
+                    }
+                    Portal::run_blocking_async(
+                        [state] {
+                            for (auto const& device : state->requested)
+                                remember_grant(state->app_id, device.id, device.writable);
+                        },
+                        [pending, state] {
+                            reply_acquire_devices(pending, state->requested, true, state->app_id, state->policy);
+                        });
+                });
+        });
 }
 
 }
 
 void Usb::register_interface(Portal::Service& service)
 {
+    s_service = &service;
     service.register_interface(
         usb_interface.to_byte_string(),
         [](Portal::MethodCall& call) {

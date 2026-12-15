@@ -168,6 +168,31 @@ void release_inhibition_by_handle(ByteString const& handle)
     run_seam();
 }
 
+void register_inhibition_and_reply(ByteString const& handle, u32 flags, Vector<int>&& logind_fds, Function<void()> reply_call)
+{
+    auto inhibition = make<Inhibition>();
+    inhibition->handle = handle;
+    inhibition->flags = flags;
+    inhibition->logind_fds = move(logind_fds);
+    auto const logind_count = inhibition->logind_fds.size();
+    if (s_service) {
+        s_service->add_object_path(handle);
+        s_service->add_request_close_handler(handle, [handle] { release_inhibition_by_handle(handle); });
+    }
+    inhibitions().append(move(inhibition));
+    run_seam();
+    dbgln("inhibit: '{}' flags {} ({} logind inhibitor(s), {} live)", handle, flags, logind_count, inhibitions().size());
+
+    // The impl method returns nothing: the caller learns the result from the
+    // Request.Response signal on the handle.
+    reply_call();
+    Portal::Dictionary results;
+    if (s_service) {
+        s_service->emit_signal_on(handle, request_interface, "Response"sv,
+            Vector<Portal::Value> { Portal::Value::make_uint32(to_underlying(Portal::Response::Success)), Portal::Value::make_dict(move(results)) });
+    }
+}
+
 void handle_inhibit(Portal::MethodCall& call)
 {
     auto handle = call.object_path_argument(0);
@@ -181,31 +206,41 @@ void handle_inhibit(Portal::MethodCall& call)
         return;
     }
 
-    auto inhibition = make<Inhibition>();
-    inhibition->handle = handle;
-    inhibition->flags = flags;
+    Vector<ByteString> whats;
     for (u32 bit = 1; bit <= InhibitIdle; bit <<= 1) {
         auto what = logind_what(bit);
         if (what.is_empty() || !(flags & bit))
             continue;
-        if (int fd = take_logind_inhibitor(what, reason); fd >= 0)
-            inhibition->logind_fds.append(fd);
+        whats.append(what.to_byte_string());
     }
-    auto const logind_count = inhibition->logind_fds.size();
-    if (s_service) {
-        s_service->add_object_path(handle);
-        s_service->add_request_close_handler(handle, [handle] { release_inhibition_by_handle(handle); });
-    }
-    inhibitions().append(move(inhibition));
-    run_seam();
-    dbgln("inhibit: '{}' flags {} ({} logind inhibitor(s), {} live)", handle, flags, logind_count, inhibitions().size());
 
-    // The impl method returns nothing: the caller learns the result from the
-    // Request.Response signal on the handle.
-    call.reply();
-    Portal::Dictionary results;
-    s_service->emit_signal_on(handle, request_interface, "Response"sv,
-        Vector<Portal::Value> { Portal::Value::make_uint32(to_underlying(Portal::Response::Success)), Portal::Value::make_dict(move(results)) });
+    if (whats.is_empty()) {
+        register_inhibition_and_reply(handle, flags, {}, [&call] { call.reply(); });
+        return;
+    }
+
+    struct LogindState final : public RefCounted<LogindState> {
+        Vector<ByteString> whats;
+        ByteString reason;
+        Vector<int> fds;
+    };
+    auto state = adopt_ref(*new LogindState);
+    state->whats = move(whats);
+    state->reason = move(reason);
+    auto pending = call.take();
+
+    // logind is optional and its D-Bus call can block for up to a second per
+    // inhibitor: take them on a worker so the backend keeps serving requests.
+    Portal::run_blocking_async(
+        [state] {
+            for (auto const& what : state->whats) {
+                if (int fd = take_logind_inhibitor(what, state->reason); fd >= 0)
+                    state->fds.append(fd);
+            }
+        },
+        [pending, handle, flags, state] {
+            register_inhibition_and_reply(handle, flags, move(state->fds), [pending] { pending->reply(); });
+        });
 }
 
 }

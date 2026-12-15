@@ -316,6 +316,11 @@ public:
     u64 add_request_close_handler(ByteString path, Function<void()> handler);
     void remove_request_close_handler(u64 id);
 
+    // Run an interactive helper for a request whose handle was captured before
+    // the method call was taken (e.g. a prompt shown after an asynchronous
+    // permission lookup). Same lifetime semantics as MethodCall::run_helper.
+    void run_helper_for_handle(ByteString handle, Vector<ByteString> arguments, Function<void(HelperResult)> on_done);
+
 private:
     friend class MethodCall;
 
@@ -342,7 +347,6 @@ private:
     void handle_message(DBusMessage*);
     void handle_introspect(MethodCall&);
     void handle_request_close(MethodCall&);
-    void run_helper_for(MethodCall&, Vector<ByteString>, Function<void(HelperResult)>);
 
     Interface* interface_named(StringView name);
     bool owns_path(StringView path) const;

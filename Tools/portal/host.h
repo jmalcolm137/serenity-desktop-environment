@@ -84,4 +84,10 @@ NonnullRefPtr<AsyncCommandHandle> run_command_async(Vector<ByteString> arguments
 // when the process could not be started.
 ErrorOr<void> spawn_async(Vector<ByteString> const& arguments);
 
+// Run a short blocking operation (e.g. a D-Bus round trip to an optional
+// service) on a worker thread while the portal event loop keeps serving calls.
+// `work` runs on the worker; `on_done` runs on the event loop after `work`
+// returns. The task owns both callbacks until the completion callback finishes.
+void run_blocking_async(Function<void()> work, Function<void()> on_done);
+
 }
