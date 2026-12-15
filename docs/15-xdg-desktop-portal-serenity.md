@@ -86,6 +86,18 @@ D-Bus-activatable (`Base/dbus-1/services/org.freedesktop.Notifications.service`)
 The portal's `Notification` backend uses the same daemon when no
 `SDE_PORTAL_NOTIFIER` seam is set. Test: `scripts/run-notification-dbus-test.sh`.
 
+### Consent and fail-closed decisions
+
+- `ScreenCast.Start`, `RemoteDesktop.Start`, and non-interactive `Screenshot`/
+  `PickColor` ask through `SDE_PORTAL_ACCESS_DIALOG` before capturing or
+  injecting input. Interactive area selection and the colour picker are
+  themselves user actions and serve as consent for those paths. If no prompt is
+  configured, or the helper crashes, is cancelled, or prints something other
+  than exact `0`/`1`, the request fails closed (never granted).
+- `restore_data` only restores the remembered source; it never suppresses the
+  consent prompt. `RemoteDesktop` also refuses `Notify*` and `ConnectToEIS`
+  before an allowed `Start`.
+
 ### ScreenCast pipeline (niri-inspired)
 
 The implementation follows **niri**'s producer design (`src/screencasting/`):

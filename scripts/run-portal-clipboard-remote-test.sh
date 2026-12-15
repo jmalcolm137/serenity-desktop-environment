@@ -61,7 +61,15 @@ if [[ ! -e "$XDG_RUNTIME_DIR/$SOCK" ]]; then
     exit 1
 fi
 
+ACCESS="$RUNTIME/access.sh"
+cat > "$ACCESS" <<EOF
+#!/usr/bin/env bash
+[[ -f "$RUNTIME/access-deny" ]] && { echo 1; exit 0; }
+echo 0
+EOF
+chmod +x "$ACCESS"
 env WAYLAND_DISPLAY="$SOCK" SDE_STATE_DIR="$RUNTIME" \
+    SDE_PORTAL_ACCESS_DIALOG="$ACCESS" \
     LIBWM_WM_PORTAL_PATH="$RUNTIME/wm" \
     SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$SERENITY/Base/res}" \
     LD_LIBRARY_PATH="$BUILD/lib" \
@@ -97,6 +105,9 @@ echo "=== RemoteDesktop session + clipboard opt-in ==="
 check "uint32 0" "$(call org.freedesktop.impl.portal.RemoteDesktop.CreateSession "$REQ" "$SESH" "org.sde.Test" "{}")"
 check "uint32 0" "$(call org.freedesktop.impl.portal.RemoteDesktop.SelectDevices "$REQ" "$SESH" "org.sde.Test" "{'types': <uint32 3>}")"
 check "()" "$(call org.freedesktop.impl.portal.Clipboard.RequestClipboard "$SESH" "{}")"
+touch "$RUNTIME/access-deny"
+check "uint32 1" "$(call org.freedesktop.impl.portal.RemoteDesktop.Start "$REQ" "$SESH" "org.sde.Test" "" "{}")"
+rm -f "$RUNTIME/access-deny"
 start="$(call org.freedesktop.impl.portal.RemoteDesktop.Start "$REQ" "$SESH" "org.sde.Test" "" "{}")"
 check "'clipboard_enabled': <true>" "$start"
 check "'devices': <uint32 3>" "$start"

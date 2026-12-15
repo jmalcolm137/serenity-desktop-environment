@@ -99,7 +99,17 @@ echo "10 20 40 30"
 EOF
 chmod +x "$RUNTIME/overlay.sh"
 
-SDE_PORTAL_CHOOSER="$RUNTIME/chooser.sh" SDE_PORTAL_COLOR_PICKER="$RUNTIME/colorpicker.sh" SDE_PORTAL_SCREENSHOT_OVERLAY="$RUNTIME/overlay.sh" SDE_STATE_DIR="$RUNTIME" WAYLAND_DISPLAY="$SOCK" "$PORTAL" > "$RUNTIME/portal.log" 2>&1 &
+# A stub AccessDialog for the ScreenCast/Screenshot consent prompts. The file
+# access-deny switches it to "deny" for the fail-closed checks below.
+ACCESS="$RUNTIME/access.sh"
+cat > "$ACCESS" <<EOF
+#!/usr/bin/env bash
+[[ -f "$RUNTIME/access-deny" ]] && { echo 1; exit 0; }
+echo 0
+EOF
+chmod +x "$ACCESS"
+
+SDE_PORTAL_ACCESS_DIALOG="$ACCESS" SDE_PORTAL_CHOOSER="$RUNTIME/chooser.sh" SDE_PORTAL_COLOR_PICKER="$RUNTIME/colorpicker.sh" SDE_PORTAL_SCREENSHOT_OVERLAY="$RUNTIME/overlay.sh" SDE_STATE_DIR="$RUNTIME" WAYLAND_DISPLAY="$SOCK" "$PORTAL" > "$RUNTIME/portal.log" 2>&1 &
 PORTAL_PID=$!
 trap 'kill "$PORTAL_PID" "$COMP_PID" 2>/dev/null || true' EXIT
 
@@ -127,6 +137,11 @@ check "uint32 0" "$(call "$IFACE.CreateSession" /h /org/freedesktop/portal/deskt
 check "uint32 0" "$(call "$IFACE.SelectSources" /h /org/freedesktop/portal/desktop/session/a app "{'types': <uint32 1>}")"
 check "uint32 3" "$(call "$IFACE.AvailableSourceTypes")"
 check "uint32 7" "$(call "$IFACE.AvailableCursorModes")"
+
+echo "=== ScreenCast consent ==="
+touch "$RUNTIME/access-deny"
+check "uint32 1" "$(call "$IFACE.Start" /h /org/freedesktop/portal/desktop/session/a app "" "{}")"
+rm -f "$RUNTIME/access-deny"
 
 echo "=== Start returns a PipeWire stream ==="
 start="$(call "$IFACE.Start" /h /org/freedesktop/portal/desktop/session/a app "" "{}")"
@@ -213,7 +228,7 @@ echo "=== restore data (persist_mode) ==="
 # The backend half of the spec: Start returns persist_mode + restore_data, the
 # frontend keeps that per app in the permission store, and hands it back as the
 # restore_data option of a later SelectSources. The backend stores nothing.
-restore_data_of() { grep -oP "'restore_data': <\K\('SDE'.*?\}>\)" <<<"$1" | head -1; }
+restore_data_of() { grep -o "'restore_data': <('SDE'[^)]*)" <<<"$1" | head -1 | sed "s/^'restore_data': <//"; }
 chooser_runs() { wc -l < "$RUNTIME/chooser.calls" 2>/dev/null || echo 0; }
 
 call "$IFACE.CreateSession" /h /org/freedesktop/portal/desktop/session/r app "{}" >/dev/null
@@ -352,7 +367,7 @@ if [ -n "$FRONTEND" ] && [ -n "$PERMISSION_STORE" ] && python3 -c 'import gi.rep
     FRONTEND_PID=$!
     wait_for_name org.freedesktop.portal.Desktop || true
     first="$(timeout 20 python3 "$SDE_ROOT/Tools/screencast-frontend-client.py" 2>&1 || true)"
-    fe_token="$(grep -oP 'restore_token=\K\S+' <<<"$first" || true)"
+    fe_token="$(grep -o 'restore_token=[^[:space:]]*' <<<"$first" | head -1 | sed 's/^restore_token=//' || true)"
     if grep -q "^start 0 " <<<"$first" && [ -n "$fe_token" ]; then
         echo "  ok: the frontend handed the app a restore token ($fe_token)"
         stored="$(gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
@@ -381,6 +396,9 @@ else
 fi
 
 echo "=== Screenshot portal ==="
+touch "$RUNTIME/access-deny"
+check "uint32 1" "$(call org.freedesktop.impl.portal.Screenshot.Screenshot /h app "" "{}")"
+rm -f "$RUNTIME/access-deny"
 shot="$(call org.freedesktop.impl.portal.Screenshot.Screenshot /h app "" "{}")"
 check "uint32 0" "$shot"
 check "uri" "$shot"

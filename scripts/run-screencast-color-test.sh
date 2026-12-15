@@ -92,7 +92,9 @@ run_renderer() {
         "SDE_WALLPAPER=$RUNTIME/wallpaper.png" "SDE_WALLPAPER_MODE=stretch"
     sleep 0.8
 
-    SDE_STATE_DIR="$CASE_RUNTIME" WAYLAND_DISPLAY="$CASE_SOCK" "$PORTAL" > "$CASE_RUNTIME/portal.log" 2>&1 &
+    printf '#!/usr/bin/env bash\necho 0\n' > "$CASE_RUNTIME/access.sh"
+    chmod +x "$CASE_RUNTIME/access.sh"
+    SDE_STATE_DIR="$CASE_RUNTIME" SDE_PORTAL_ACCESS_DIALOG="$CASE_RUNTIME/access.sh" WAYLAND_DISPLAY="$CASE_SOCK" "$PORTAL" > "$CASE_RUNTIME/portal.log" 2>&1 &
     local portal_pid=$!
     for _ in $(seq 1 50); do
         gdbus call --session --dest "$DEST" --object-path "$OBJ" --method org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break

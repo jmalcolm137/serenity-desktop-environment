@@ -85,7 +85,9 @@ namespace {
 
 using Portal::HelperResult;
 
+constexpr u32 response_success = 0;
 constexpr u32 response_cancelled = 1;
+constexpr u32 response_other_error = 2;
 constexpr StringView screencast_interface = "org.freedesktop.impl.portal.ScreenCast"sv;
 
 struct toplevel_info {
@@ -2063,50 +2065,69 @@ static void handle_screencast(Portal::MethodCall& call)
 
     if (call.member() == "Start"sv) {
         auto session_handle = call.object_path_argument(1);
-        struct session* session = find_session(session_handle);
-        if (!session) {
-            call.reply_response(2);
+        auto app_id = call.string_argument(2);
+        auto pending = call.take();
+        auto dialog = Core::Environment::get("SDE_PORTAL_ACCESS_DIALOG"sv);
+        if (!dialog.has_value() || dialog->is_empty()) {
+            pending->reply_response(response_other_error, {});
             return;
         }
-        session->capture = begin_capture(&g_state, session);
-        if (!session->capture) {
-            call.reply_response(2);
-            return;
-        }
-        // Wait for the stream (created when the capture session reports its size).
-        for (int i = 0; i < 100 && g_state.stream_node_id <= 0; ++i) {
-            wl_display_flush(g_state.display);
-            usleep(10000);
-        }
-        if (g_state.stream_node_id > 0) {
-            Portal::Dictionary props;
-            props.append(Portal::Value::Entry { "position"sv, Portal::Value::make_variant(Portal::Value::make_struct({ Portal::Value::make_int32(0), Portal::Value::make_int32(0) })) });
-            props.append(Portal::Value::Entry { "size"sv, Portal::Value::make_variant(Portal::Value::make_struct({ Portal::Value::make_int32(g_state.stream_width), Portal::Value::make_int32(g_state.stream_height) })) });
-            props.append(Portal::Value::Entry { "source_type"sv, Portal::Value::make_variant(Portal::Value::make_uint32(session->capture->source_type)) });
-            if (!session->capture->source_id.is_empty())
-                props.append(Portal::Value::Entry { "id"sv, Portal::Value::make_variant(Portal::Value::make_string(session->capture->source_id)) });
-            if (g_state.stream_serial)
-                props.append(Portal::Value::Entry { "pipewire-serial"sv, Portal::Value::make_variant(Portal::Value::make_uint64(g_state.stream_serial)) });
+        call.run_helper({ dialog->to_byte_string(), "-t", ByteString { "Allow screen sharing?" }, "-s", app_id, "-b", ByteString { "An application wants to capture your screen." } },
+            [pending, session_handle](HelperResult result) {
+                auto decision = Portal::helper_result_to_access_decision(result);
+                if (!decision.has_value()) {
+                    pending->reply_response(result.cancelled ? response_cancelled : response_other_error, {});
+                    return;
+                }
+                if (!*decision) {
+                    pending->reply_response(response_cancelled, {});
+                    return;
+                }
+                struct session* session = find_session(session_handle);
+                if (!session) {
+                    pending->reply_response(response_other_error, {});
+                    return;
+                }
+                session->capture = begin_capture(&g_state, session);
+                if (!session->capture) {
+                    pending->reply_response(response_other_error, {});
+                    return;
+                }
+                // Wait for the stream (created when the capture session reports its size).
+                for (int i = 0; i < 100 && g_state.stream_node_id <= 0; ++i) {
+                    wl_display_flush(g_state.display);
+                    usleep(10000);
+                }
+                if (g_state.stream_node_id > 0) {
+                    Portal::Dictionary props;
+                    props.append(Portal::Value::Entry { "position"sv, Portal::Value::make_variant(Portal::Value::make_struct({ Portal::Value::make_int32(0), Portal::Value::make_int32(0) })) });
+                    props.append(Portal::Value::Entry { "size"sv, Portal::Value::make_variant(Portal::Value::make_struct({ Portal::Value::make_int32(g_state.stream_width), Portal::Value::make_int32(g_state.stream_height) })) });
+                    props.append(Portal::Value::Entry { "source_type"sv, Portal::Value::make_variant(Portal::Value::make_uint32(session->capture->source_type)) });
+                    if (!session->capture->source_id.is_empty())
+                        props.append(Portal::Value::Entry { "id"sv, Portal::Value::make_variant(Portal::Value::make_string(session->capture->source_id)) });
+                    if (g_state.stream_serial)
+                        props.append(Portal::Value::Entry { "pipewire-serial"sv, Portal::Value::make_variant(Portal::Value::make_uint64(g_state.stream_serial)) });
 
-            Portal::Value::Container stream;
-            stream.append(Portal::Value::make_uint32(static_cast<u32>(g_state.stream_node_id)));
-            stream.append(Portal::Value::make_dict(move(props)));
-            auto streams = Portal::Value::make_array({ Portal::Value::make_struct(move(stream)) }, "(ua{sv})"sv);
+                    Portal::Value::Container stream;
+                    stream.append(Portal::Value::make_uint32(static_cast<u32>(g_state.stream_node_id)));
+                    stream.append(Portal::Value::make_dict(move(props)));
+                    auto streams = Portal::Value::make_array({ Portal::Value::make_struct(move(stream)) }, "(ua{sv})"sv);
 
-            Portal::Dictionary results;
-            results.append(Portal::Value::Entry { "streams"sv, Portal::Value::make_variant(move(streams)) });
-            if (session->persist_mode != 0) {
-                results.append(Portal::Value::Entry { "persist_mode"sv, Portal::Value::make_variant(Portal::Value::make_uint32(session->persist_mode)) });
-                results.append(Portal::Value::Entry { "restore_data"sv, Portal::Value::make_variant(Screencast::make_restore_data(restore_data_for(*session))) });
-            }
-            fprintf(stderr, "xdg-desktop-portal-serenity: screencast stream node %d (%dx%d, source_type %u, cursor %u)\n",
-                g_state.stream_node_id, g_state.stream_width, g_state.stream_height,
-                session->capture->source_type, session->capture->cursor_mode);
-            call.reply_response(0, results);
-        } else {
-            fprintf(stderr, "xdg-desktop-portal-serenity: screencast stream not ready\n");
-            call.reply_response(2);
-        }
+                    Portal::Dictionary results;
+                    results.append(Portal::Value::Entry { "streams"sv, Portal::Value::make_variant(move(streams)) });
+                    if (session->persist_mode != 0) {
+                        results.append(Portal::Value::Entry { "persist_mode"sv, Portal::Value::make_variant(Portal::Value::make_uint32(session->persist_mode)) });
+                        results.append(Portal::Value::Entry { "restore_data"sv, Portal::Value::make_variant(Screencast::make_restore_data(restore_data_for(*session))) });
+                    }
+                    fprintf(stderr, "xdg-desktop-portal-serenity: screencast stream node %d (%dx%d, source_type %u, cursor %u)\n",
+                        g_state.stream_node_id, g_state.stream_width, g_state.stream_height,
+                        session->capture->source_type, session->capture->cursor_mode);
+                    pending->reply_response(response_success, results);
+                } else {
+                    fprintf(stderr, "xdg-desktop-portal-serenity: screencast stream not ready\n");
+                    pending->reply_response(response_other_error, {});
+                }
+            });
         return;
     }
 

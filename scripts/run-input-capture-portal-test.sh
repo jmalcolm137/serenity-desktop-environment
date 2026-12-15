@@ -176,7 +176,7 @@ before_persist="$(wc -l < "$RUNTIME/prompts.log" 2>/dev/null || echo 0)"
 persist="$(call org.freedesktop.impl.portal.InputCapture.Start "$REQ2" "$SESH2" "org.sde.Test" "" "{'capabilities': <uint32 3>, 'persist_mode': <uint32 2>}")"
 check "'persist_mode': <uint32 2>" "$persist"
 check "'restore_data': <('SDE', uint32 2" "$persist"
-restore_data="$(grep -oP "'restore_data': <\K\('SDE'.*?\}>\)" <<<"$persist" | head -1)"
+restore_data="$(grep -o "'restore_data': <('SDE'[^)]*)" <<<"$persist" | head -1 | sed "s/^'restore_data': <//")"
 after_persist="$(wc -l < "$RUNTIME/prompts.log" 2>/dev/null || echo 0)"
 
 # The frontend hands the restore data back (it keeps it in the permission store);

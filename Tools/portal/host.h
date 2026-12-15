@@ -50,6 +50,21 @@ struct HelperResult {
     bool succeeded() const { return !spawn_failed && !cancelled && exited_with_success && output.has_value(); }
 };
 
+// Decode an AccessDialog result: true = allow (exactly "0"), false = deny
+// (exactly "1"), nullopt = spawn failure, cancellation or malformed output.
+// Callers must treat nullopt as a refusal.
+inline Optional<bool> helper_result_to_access_decision(HelperResult const& result)
+{
+    if (!result.succeeded())
+        return {};
+    auto const& output = result.output.value();
+    if (output == "0"sv)
+        return true;
+    if (output == "1"sv)
+        return false;
+    return {};
+}
+
 // A running helper started by run_command_async(). terminate() asks it to exit
 // (SIGTERM); its completion callback still runs once, marked cancelled, so the
 // request it was answering can be replied to.

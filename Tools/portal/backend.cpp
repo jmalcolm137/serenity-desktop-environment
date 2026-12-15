@@ -822,79 +822,106 @@ void handle_screenshot(Portal::MethodCall& call)
             interactive = options->bool_or("interactive"sv);
     }
 
+    auto overlay = environment("SDE_PORTAL_SCREENSHOT_OVERLAY"sv);
+    auto picker = environment("SDE_PORTAL_COLOR_PICKER"sv);
+    bool const uses_overlay = !is_pick_color && interactive && overlay.has_value() && !overlay->is_empty();
+    bool const uses_picker = is_pick_color && picker.has_value() && !picker->is_empty();
+    bool const needs_consent = !uses_overlay && !uses_picker;
+
     auto runtime = runtime_dir();
     auto path = ByteString::formatted("{}/sde-{}-{}.png", runtime, is_pick_color ? "pickcolor"sv : "screenshot"sv, getpid());
+
+    if (needs_consent) {
+        auto dialog = environment("SDE_PORTAL_ACCESS_DIALOG"sv);
+        if (!dialog.has_value() || dialog->is_empty()) {
+            call.reply_response(response_other_error, results);
+            return;
+        }
+        auto pending = call.take();
+        call.run_helper({ dialog.value(), "-t", is_pick_color ? ByteString { "Allow color sampling?" } : ByteString { "Allow screenshot?" }, "-s", ByteString {}, "-b", ByteString { "An application wants to capture the screen." } },
+            [pending, path, runtime, is_pick_color](HelperResult result) {
+                Portal::Dictionary results;
+                auto decision = helper_result_to_access_decision(result);
+                if (!decision.has_value()) {
+                    pending->reply_response(result.cancelled ? response_cancelled : response_other_error, results);
+                    return;
+                }
+                if (!*decision) {
+                    pending->reply_response(response_cancelled, results);
+                    return;
+                }
+                if (Screencast::capture_png(path) != 0) {
+                    pending->reply_response(response_other_error, results);
+                    return;
+                }
+                if (is_pick_color) {
+                    double r = 0;
+                    double g = 0;
+                    double b = 0;
+                    if (sample_png_color(path, -1, -1, r, g, b)) {
+                        results.append(Portal::Value::Entry { "color", Portal::Value::make_struct({ Portal::Value::make_double(r), Portal::Value::make_double(g), Portal::Value::make_double(b) }) });
+                        pending->reply_response(response_success, results);
+                        return;
+                    }
+                    pending->reply_response(response_other_error, results);
+                    return;
+                }
+                results.append(Portal::Value::Entry { "uri", Portal::Value::make_string(filename_to_uri(path)) });
+                pending->reply_response(response_success, results);
+            });
+        return;
+    }
+
     if (Screencast::capture_png(path) != 0) {
         call.reply_response(response_other_error, results);
         return;
     }
 
-    if (!is_pick_color) {
-        if (interactive) {
-            auto overlay = environment("SDE_PORTAL_SCREENSHOT_OVERLAY"sv);
-            if (overlay.has_value() && !overlay->is_empty()) {
-                // The area selector is a LibGUI app the user drags: run it without
-                // blocking the backend (docs/15 §6.6).
-                auto pending = call.take();
-                call.run_helper({ overlay.value(), "-i", path }, [pending, path, runtime](HelperResult result) {
-                    int x = 0;
-                    int y = 0;
-                    int w = 0;
-                    int h = 0;
-                    bool selected = false;
-                    if (result.succeeded()) {
-                        auto const& output = result.output.value();
-                        auto parts = output.split(' ');
-                        if (parts.size() == 4) {
-                            auto px = parts[0].to_number<int>();
-                            auto py = parts[1].to_number<int>();
-                            auto pw = parts[2].to_number<int>();
-                            auto ph = parts[3].to_number<int>();
-                            if (px.has_value() && py.has_value() && pw.has_value() && ph.has_value()) {
-                                x = *px;
-                                y = *py;
-                                w = *pw;
-                                h = *ph;
-                                selected = x >= 0 && y >= 0 && w > 0 && h > 0;
-                            }
-                        }
+    if (uses_overlay) {
+        // The area selector is a LibGUI app the user drags: run it without
+        // blocking the backend (docs/15 §6.6). Selecting an area is the user's
+        // consent for this interactive capture.
+        auto pending = call.take();
+        call.run_helper({ overlay.value(), "-i", path }, [pending, path, runtime](HelperResult result) {
+            int x = 0;
+            int y = 0;
+            int w = 0;
+            int h = 0;
+            bool selected = false;
+            if (result.succeeded()) {
+                auto const& output = result.output.value();
+                auto parts = output.split(' ');
+                if (parts.size() == 4) {
+                    auto px = parts[0].to_number<int>();
+                    auto py = parts[1].to_number<int>();
+                    auto pw = parts[2].to_number<int>();
+                    auto ph = parts[3].to_number<int>();
+                    if (px.has_value() && py.has_value() && pw.has_value() && ph.has_value()) {
+                        x = *px;
+                        y = *py;
+                        w = *pw;
+                        h = *ph;
+                        selected = x >= 0 && y >= 0 && w > 0 && h > 0;
                     }
-                    Portal::Dictionary results;
-                    if (selected) {
-                        auto cropped = ByteString::formatted("{}/sde-screenshot-area-{}.png", runtime, getpid());
-                        if (crop_png(path, cropped, x, y, w, h)) {
-                            results.append(Portal::Value::Entry { "uri", Portal::Value::make_string(filename_to_uri(cropped)) });
-                            pending->reply_response(response_success, results);
-                            return;
-                        }
-                    }
-                    // The overlay was cancelled, failed, or the crop failed.
-                    pending->reply_response(response_cancelled, results);
-                });
-                return;
+                }
             }
-        }
-        results.append(Portal::Value::Entry { "uri", Portal::Value::make_string(filename_to_uri(path)) });
-        call.reply_response(response_success, results);
+            Portal::Dictionary results;
+            if (selected) {
+                auto cropped = ByteString::formatted("{}/sde-screenshot-area-{}.png", runtime, getpid());
+                if (crop_png(path, cropped, x, y, w, h)) {
+                    results.append(Portal::Value::Entry { "uri", Portal::Value::make_string(filename_to_uri(cropped)) });
+                    pending->reply_response(response_success, results);
+                    return;
+                }
+            }
+            // The overlay was cancelled, failed, or the crop failed.
+            pending->reply_response(response_cancelled, results);
+        });
         return;
     }
 
-    auto picker = environment("SDE_PORTAL_COLOR_PICKER"sv);
-    if (!picker.has_value() || picker->is_empty()) {
-        double r = 0;
-        double g = 0;
-        double b = 0;
-        if (sample_png_color(path, -1, -1, r, g, b)) {
-            results.append(Portal::Value::Entry { "color", Portal::Value::make_struct({ Portal::Value::make_double(r), Portal::Value::make_double(g), Portal::Value::make_double(b) }) });
-            call.reply_response(response_success, results);
-            return;
-        }
-        call.reply_response(response_other_error, results);
-        return;
-    }
-
-    // The colour picker is a LibGUI app the user clicks: run it without blocking
-    // the backend (docs/15 §6.6).
+    // The colour picker is a LibGUI app the user clicks: clicking a pixel is the
+    // user's consent for this pick.
     auto pending = call.take();
     call.run_helper({ picker.value(), "-i", path }, [pending, path](HelperResult result) {
         Portal::Dictionary results;

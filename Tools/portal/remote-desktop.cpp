@@ -48,6 +48,8 @@
 
 namespace {
 
+using Portal::HelperResult;
+
 constexpr StringView remote_desktop_interface = "org.freedesktop.impl.portal.RemoteDesktop"sv;
 
 enum {
@@ -492,47 +494,74 @@ void handle_remote_desktop(Portal::MethodCall& call)
     }
 
     if (call.member() == "Start"sv) {
-        rd_ensure();
-        session->started = true;
+        ByteString screencast_session;
+        if (auto const* options = call.argument(4))
+            screencast_session = object_path_or(*options, "session_handle"sv);
+        auto pending = call.take();
+        auto dialog = Portal::environment("SDE_PORTAL_ACCESS_DIALOG"sv);
+        if (!dialog.has_value() || dialog->is_empty()) {
+            pending->reply_response(static_cast<u32>(Portal::Response::OtherError), {});
+            return;
+        }
+        call.run_helper({ dialog.value(), "-t", ByteString { "Allow remote desktop?" }, "-s", session->app_id, "-b", ByteString { "An application wants to control your desktop and capture your screen." } },
+            [pending, session_handle = session->handle, screencast_session](HelperResult result) {
+                auto decision = Portal::helper_result_to_access_decision(result);
+                if (!decision.has_value()) {
+                    pending->reply_response(static_cast<u32>(result.cancelled ? Portal::Response::Cancelled : Portal::Response::OtherError), {});
+                    return;
+                }
+                if (!*decision) {
+                    pending->reply_response(static_cast<u32>(Portal::Response::Cancelled), {});
+                    return;
+                }
+                auto* session = find_session(session_handle);
+                if (!session) {
+                    pending->reply_response(static_cast<u32>(Portal::Response::OtherError), {});
+                    return;
+                }
+                rd_ensure();
+                session->started = true;
 
-        Screencast::Stream stream;
-        stream.source_type = 1;
-        bool have_stream = false;
-        if (auto const* options = call.argument(4)) {
-            auto screencast_session = object_path_or(*options, "session_handle"sv);
-            if (!screencast_session.is_empty() && Screencast::start_for_session(screencast_session, stream) == 0)
-                have_stream = true;
-        }
-        session->width = stream.width;
-        session->height = stream.height;
-        g_rd.width = stream.width;
-        g_rd.height = stream.height;
+                Screencast::Stream stream;
+                stream.source_type = 1;
+                bool have_stream = false;
+                if (!screencast_session.is_empty() && Screencast::start_for_session(screencast_session, stream) == 0)
+                    have_stream = true;
+                session->width = stream.width;
+                session->height = stream.height;
+                g_rd.width = stream.width;
+                g_rd.height = stream.height;
 
-        Portal::Dictionary results;
-        results.append(Portal::Value::Entry { "devices"sv, Portal::Value::make_variant(Portal::Value::make_uint32(session->devices)) });
-        results.append(Portal::Value::Entry { "clipboard_enabled"sv, Portal::Value::make_variant(Portal::Value::make_bool(session->clipboard_enabled)) });
-        if (have_stream) {
-            Portal::Value::Dictionary props;
-            props.append(Portal::Value::Entry { "position"sv, Portal::Value::make_variant(Portal::Value::make_struct({ Portal::Value::make_int32(0), Portal::Value::make_int32(0) })) });
-            props.append(Portal::Value::Entry { "size"sv, Portal::Value::make_variant(Portal::Value::make_struct({ Portal::Value::make_int32(stream.width), Portal::Value::make_int32(stream.height) })) });
-            props.append(Portal::Value::Entry { "source_type"sv, Portal::Value::make_variant(Portal::Value::make_uint32(stream.source_type)) });
-            Portal::Value::Container streams;
-            streams.append(Portal::Value::make_struct({ Portal::Value::make_uint32(stream.node_id), Portal::Value::make_dict(move(props)) }));
-            results.append(Portal::Value::Entry { "streams"sv, Portal::Value::make_variant(Portal::Value::make_array(move(streams), "(ua{sv})"sv.to_byte_string())) });
-        }
-        if (session->persist_mode != 0) {
-            Screencast::RestoreData restore;
-            restore.types = session->devices;
-            results.append(Portal::Value::Entry { "persist_mode"sv, Portal::Value::make_variant(Portal::Value::make_uint32(session->persist_mode)) });
-            results.append(Portal::Value::Entry { "restore_data"sv, Portal::Value::make_variant(Screencast::make_restore_data(restore)) });
-        }
-        dbgln("sde-remote-desktop: started (devices {}, stream {}, clipboard {})",
-            session->devices, have_stream ? stream.node_id : 0u, session->clipboard_enabled);
-        call.reply_response(static_cast<u32>(Portal::Response::Success), results);
+                Portal::Dictionary results;
+                results.append(Portal::Value::Entry { "devices"sv, Portal::Value::make_variant(Portal::Value::make_uint32(session->devices)) });
+                results.append(Portal::Value::Entry { "clipboard_enabled"sv, Portal::Value::make_variant(Portal::Value::make_bool(session->clipboard_enabled)) });
+                if (have_stream) {
+                    Portal::Value::Dictionary props;
+                    props.append(Portal::Value::Entry { "position"sv, Portal::Value::make_variant(Portal::Value::make_struct({ Portal::Value::make_int32(0), Portal::Value::make_int32(0) })) });
+                    props.append(Portal::Value::Entry { "size"sv, Portal::Value::make_variant(Portal::Value::make_struct({ Portal::Value::make_int32(stream.width), Portal::Value::make_int32(stream.height) })) });
+                    props.append(Portal::Value::Entry { "source_type"sv, Portal::Value::make_variant(Portal::Value::make_uint32(stream.source_type)) });
+                    Portal::Value::Container streams;
+                    streams.append(Portal::Value::make_struct({ Portal::Value::make_uint32(stream.node_id), Portal::Value::make_dict(move(props)) }));
+                    results.append(Portal::Value::Entry { "streams"sv, Portal::Value::make_variant(Portal::Value::make_array(move(streams), "(ua{sv})"sv.to_byte_string())) });
+                }
+                if (session->persist_mode != 0) {
+                    Screencast::RestoreData restore;
+                    restore.types = session->devices;
+                    results.append(Portal::Value::Entry { "persist_mode"sv, Portal::Value::make_variant(Portal::Value::make_uint32(session->persist_mode)) });
+                    results.append(Portal::Value::Entry { "restore_data"sv, Portal::Value::make_variant(Screencast::make_restore_data(restore)) });
+                }
+                dbgln("sde-remote-desktop: started (devices {}, stream {}, clipboard {})",
+                    session->devices, have_stream ? stream.node_id : 0u, session->clipboard_enabled);
+                pending->reply_response(static_cast<u32>(Portal::Response::Success), results);
+            });
         return;
     }
 
     if (call.member() == "ConnectToEIS"sv) {
+        if (!session->started) {
+            call.reply_error(Portal::ErrorName::Failed, "RemoteDesktop session has not been started"sv);
+            return;
+        }
 #ifdef SDE_HAVE_LIBEIS
         if (!ensure_eis()) {
             call.reply_error(Portal::ErrorName::NotSupported, "EIS setup failed"sv);
@@ -558,6 +587,10 @@ void handle_remote_desktop(Portal::MethodCall& call)
     auto* notification = notification_session.is_empty() ? nullptr : find_session(notification_session);
     if (!notification) {
         call.reply_error(Portal::ErrorName::InvalidArgs, "unknown RemoteDesktop session"sv);
+        return;
+    }
+    if (!notification->started) {
+        call.reply_error(Portal::ErrorName::Failed, "RemoteDesktop session has not been started"sv);
         return;
     }
 
