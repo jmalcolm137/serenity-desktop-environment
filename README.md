@@ -85,6 +85,9 @@ Known limitations and troubleshooting: [`docs/04-known-gaps.md`](docs/04-known-g
 scripts/build-full-sde.sh
 ```
 
+See [`scripts/README.md`](scripts/README.md) for the script index (session,
+build, checks and test entry points).
+
 ### Real hardware (DRM/KMS + libinput)
 
 From a TTY (`Ctrl+Alt+F3`) or a display manager session entry:
