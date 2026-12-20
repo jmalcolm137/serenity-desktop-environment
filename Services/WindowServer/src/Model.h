@@ -491,7 +491,9 @@ struct X11Toplevel {
     Gfx::IntRect titlebar_icon_rect;
     bool frame_active { false };
     bool maximized { false };
+    bool fullscreen { false };
     Gfx::IntSize restore_size;
+    Gfx::IntPoint restore_position;
     // The WindowManagerServer id, so the Taskbar can list/activate/minimize it.
     i32 wm_id { 0 };
     // The window title (kept here so the WM module needs no wlroots types).
@@ -533,10 +535,15 @@ struct X11Toplevel {
     wl_listener request_configure { };
     wl_listener request_close { };
     wl_listener request_activate { };
+    wl_listener request_maximize { };
+    wl_listener request_fullscreen { };
     wl_listener set_title { };
     wl_listener set_class { };
     wl_listener set_icon { };
     wl_listener set_hints { };
+    wl_listener set_decorations { };
+    wl_listener set_geometry { };
+    wl_listener set_override_redirect { };
     wl_listener request_skip_taskbar { };
     wl_listener request_demands_attention { };
 };

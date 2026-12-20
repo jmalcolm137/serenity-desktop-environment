@@ -26,6 +26,129 @@ static void x11_update_class(X11Toplevel& toplevel);
 static void x11_update_hints(X11Toplevel& toplevel);
 static void x11_fetch_icon(X11Toplevel& toplevel);
 
+static xcb_atom_t x11_intern_atom(xcb_connection_t* connection, char const* name)
+{
+    auto const cookie = xcb_intern_atom(connection, 0, static_cast<uint16_t>(strlen(name)), name);
+    auto* reply = xcb_intern_atom_reply(connection, cookie, nullptr);
+    if (!reply)
+        return XCB_ATOM_NONE;
+    auto const atom = reply->atom;
+    free(reply);
+    return atom;
+}
+
+static xcb_get_property_reply_t* x11_get_property(xcb_connection_t* connection, xcb_window_t window, xcb_atom_t property)
+{
+    return xcb_get_property_reply(connection,
+        xcb_get_property(connection, 0, window, property, XCB_GET_PROPERTY_TYPE_ANY, 0, 1024), nullptr);
+}
+
+// Re-read the creation-time hints from the X server when the window maps.
+// Xwayland can associate a surface before the client has set its properties;
+// wlroots reads the properties at association and only later receives the
+// PropertyNotify events (which may even be missed if they race the event mask).
+// Steam sets _NET_WM_STATE (maximized) and _MOTIF_WM_HINTS just after creating
+// the window, so map-time state must come from X, not a stale snapshot.
+static void x11_refresh_map_state(X11Toplevel& toplevel)
+{
+    auto* xsurface = toplevel.xsurface;
+    if (!xsurface || !toplevel.server || !toplevel.server->xwayland.wlr)
+        return;
+    auto* connection = wlr_xwayland_get_xwm_connection(toplevel.server->xwayland.wlr);
+    if (!connection)
+        return;
+
+    auto const motif_atom = x11_intern_atom(connection, "_MOTIF_WM_HINTS");
+    if (motif_atom != XCB_ATOM_NONE) {
+        if (auto* reply = x11_get_property(connection, xsurface->window_id, motif_atom)) {
+            int const length = xcb_get_property_value_length(reply);
+            if (length == 0) {
+                xsurface->decorations = WLR_XWAYLAND_SURFACE_DECORATIONS_ALL;
+            } else if (length >= static_cast<int>(sizeof(uint32_t) * 5)) {
+                auto const* hints = static_cast<uint32_t const*>(xcb_get_property_value(reply));
+                if (hints[0] & (1u << 1)) {
+                    uint32_t decorations = hints[2];
+                    if ((decorations & (1u << 0)) == 0) {
+                        uint32_t result = WLR_XWAYLAND_SURFACE_DECORATIONS_ALL;
+                        if ((decorations & (1u << 1)) == 0)
+                            result |= WLR_XWAYLAND_SURFACE_DECORATIONS_NO_BORDER;
+                        if ((decorations & (1u << 3)) == 0)
+                            result |= WLR_XWAYLAND_SURFACE_DECORATIONS_NO_TITLE;
+                        xsurface->decorations = result;
+                    } else {
+                        xsurface->decorations = WLR_XWAYLAND_SURFACE_DECORATIONS_ALL;
+                    }
+                }
+            }
+            free(reply);
+        }
+    }
+
+    auto const state_atom = x11_intern_atom(connection, "_NET_WM_STATE");
+    if (state_atom == XCB_ATOM_NONE)
+        return;
+    auto const modal_atom = x11_intern_atom(connection, "_NET_WM_STATE_MODAL");
+    auto const fullscreen_atom = x11_intern_atom(connection, "_NET_WM_STATE_FULLSCREEN");
+    auto const max_vert_atom = x11_intern_atom(connection, "_NET_WM_STATE_MAXIMIZED_VERT");
+    auto const max_horz_atom = x11_intern_atom(connection, "_NET_WM_STATE_MAXIMIZED_HORZ");
+    auto const hidden_atom = x11_intern_atom(connection, "_NET_WM_STATE_HIDDEN");
+    auto const sticky_atom = x11_intern_atom(connection, "_NET_WM_STATE_STICKY");
+    auto const shaded_atom = x11_intern_atom(connection, "_NET_WM_STATE_SHADED");
+    auto const skip_taskbar_atom = x11_intern_atom(connection, "_NET_WM_STATE_SKIP_TASKBAR");
+    auto const skip_pager_atom = x11_intern_atom(connection, "_NET_WM_STATE_SKIP_PAGER");
+    auto const above_atom = x11_intern_atom(connection, "_NET_WM_STATE_ABOVE");
+    auto const below_atom = x11_intern_atom(connection, "_NET_WM_STATE_BELOW");
+    auto const demands_atom = x11_intern_atom(connection, "_NET_WM_STATE_DEMANDS_ATTENTION");
+
+    auto* reply = x11_get_property(connection, xsurface->window_id, state_atom);
+    if (!reply)
+        return;
+    xsurface->modal = false;
+    xsurface->fullscreen = false;
+    xsurface->maximized_vert = false;
+    xsurface->maximized_horz = false;
+    xsurface->minimized = false;
+    xsurface->sticky = false;
+    xsurface->shaded = false;
+    xsurface->skip_taskbar = false;
+    xsurface->skip_pager = false;
+    xsurface->above = false;
+    xsurface->below = false;
+    xsurface->demands_attention = false;
+    if (reply->type == XCB_ATOM_ATOM && reply->format == 32) {
+        int const count = xcb_get_property_value_length(reply) / static_cast<int>(sizeof(xcb_atom_t));
+        auto const* atoms = static_cast<xcb_atom_t const*>(xcb_get_property_value(reply));
+        for (int i = 0; i < count; ++i) {
+            auto const atom = atoms[i];
+            if (atom == modal_atom)
+                xsurface->modal = true;
+            else if (atom == fullscreen_atom)
+                xsurface->fullscreen = true;
+            else if (atom == max_vert_atom)
+                xsurface->maximized_vert = true;
+            else if (atom == max_horz_atom)
+                xsurface->maximized_horz = true;
+            else if (atom == hidden_atom)
+                xsurface->minimized = true;
+            else if (atom == sticky_atom)
+                xsurface->sticky = true;
+            else if (atom == shaded_atom)
+                xsurface->shaded = true;
+            else if (atom == skip_taskbar_atom)
+                xsurface->skip_taskbar = true;
+            else if (atom == skip_pager_atom)
+                xsurface->skip_pager = true;
+            else if (atom == above_atom)
+                xsurface->above = true;
+            else if (atom == below_atom)
+                xsurface->below = true;
+            else if (atom == demands_atom)
+                xsurface->demands_attention = true;
+        }
+    }
+    free(reply);
+}
+
 // --- XWayland (X11 clients) ------------------------------------------------
 // X11 clients draw their own decorations, so the compositor manages content,
 // position, focus and stacking only. Enabled by [Compositor] XWayland.
@@ -182,16 +305,25 @@ static void x11_surface_map(wl_listener* listener, void*)
     // is enabled only if that stack is the current one).
     WindowManager::on_x11_toplevel_mapped(*toplevel);
     wlr_scene_node_raise_to_top(&toplevel->scene_tree->node);
+    x11_refresh_map_state(*toplevel);
     x11_update_frame(*toplevel);
-    // Place it (frame at the requested position) once the frame size is known, so
-    // the whole window — titlebar included — is on-screen.
-    x11_place_frame(*toplevel);
+    // Apply a state the client asked for before mapping via _NET_WM_STATE:
+    // maximized/fullscreen windows fill SDE's usable area/output, overriding a
+    // stale size saved for another display (Steam restores its old monitor's
+    // bounds this way). Otherwise place the frame at the requested position.
+    if (!toplevel->override_redirect && toplevel->xsurface->fullscreen)
+        x11_set_fullscreen(*toplevel, true);
+    else if (!toplevel->override_redirect && toplevel->xsurface->maximized_vert && toplevel->xsurface->maximized_horz)
+        x11_set_maximized(*toplevel, true);
+    else
+        x11_place_frame(*toplevel);
     // WM_CLASS / _NET_WM_ICON / _NET_WM_STATE may have been set before the
     // listeners were attached.
     x11_update_class(*toplevel);
     x11_fetch_icon(*toplevel);
     x11_update_hints(*toplevel);
-    dbgln("WindowServer: X11 window mapped '{}' at {},{}", toplevel->xsurface->title ? toplevel->xsurface->title : "", toplevel->xsurface->x, toplevel->xsurface->y);
+    dbgln("WindowServer: X11 window mapped '{}' at {},{}", toplevel->xsurface->title ? toplevel->xsurface->title : "",
+        static_cast<int>(toplevel->scene_tree->node.x), static_cast<int>(toplevel->scene_tree->node.y));
     // Override-redirect windows (menus, tooltips) are unmanaged: no frame, no
     // focus, no Taskbar entry.
     if (!toplevel->override_redirect) {
@@ -294,10 +426,15 @@ static void x11_surface_destroy(wl_listener* listener, void*)
     wl_list_remove(&toplevel->request_configure.link);
     wl_list_remove(&toplevel->request_close.link);
     wl_list_remove(&toplevel->request_activate.link);
+    wl_list_remove(&toplevel->request_maximize.link);
+    wl_list_remove(&toplevel->request_fullscreen.link);
     wl_list_remove(&toplevel->set_title.link);
     wl_list_remove(&toplevel->set_class.link);
     wl_list_remove(&toplevel->set_icon.link);
     wl_list_remove(&toplevel->set_hints.link);
+    wl_list_remove(&toplevel->set_decorations.link);
+    wl_list_remove(&toplevel->set_geometry.link);
+    wl_list_remove(&toplevel->set_override_redirect.link);
     wl_list_remove(&toplevel->request_skip_taskbar.link);
     wl_list_remove(&toplevel->request_demands_attention.link);
     wl_list_remove(&toplevel->destroy.link);
@@ -338,14 +475,121 @@ static void x11_place_frame(X11Toplevel& toplevel)
     wlr_box workarea { };
     wlr_output_layout_get_box(server.output_layout, server.primary_output, &workarea);
     if (!wlr_box_empty(&workarea)) {
-        x = max(x, workarea.x);
-        y = max(y, workarea.y);
-        if (w <= workarea.width)
-            x = min(x, workarea.x + workarea.width - w);
-        if (h <= workarea.height)
-            y = min(y, workarea.y + workarea.height - h);
+        // Keep oversized windows anchored at the workarea's top-left rather than
+        // leaving a saved positive x/y from a larger display pushing their
+        // visible portion off to the right/bottom.
+        if (w >= workarea.width)
+            x = workarea.x;
+        else
+            x = clamp(x, workarea.x, workarea.x + workarea.width - w);
+        if (h >= workarea.height)
+            y = workarea.y;
+        else
+            y = clamp(y, workarea.y, workarea.y + workarea.height - h);
     }
     wlr_scene_node_set_position(&toplevel.scene_tree->node, x, y);
+}
+
+static wlr_box x11_usable_workarea(Server& server)
+{
+    if (auto* output_state = output_for(server, server.primary_output);
+        output_state && !wlr_box_empty(&output_state->usable_area))
+        return output_state->usable_area;
+    wlr_box box { };
+    wlr_output_layout_get_box(server.output_layout, server.primary_output, &box);
+    return box;
+}
+
+static void x11_configure_geometry(X11Toplevel& toplevel, int x, int y, int width, int height)
+{
+    wlr_xwayland_surface_configure(toplevel.xsurface, x, y, max(1, width), max(1, height));
+    x11_update_frame(toplevel);
+    x11_place_frame(toplevel);
+}
+
+void x11_set_maximized(X11Toplevel& toplevel, bool maximized)
+{
+    if (!toplevel.xsurface || toplevel.override_redirect)
+        return;
+
+    if (maximized) {
+        if (toplevel.fullscreen)
+            x11_set_fullscreen(toplevel, false);
+        if (!toplevel.maximized) {
+            toplevel.restore_size = { toplevel.xsurface->width, toplevel.xsurface->height };
+            toplevel.restore_position = { toplevel.xsurface->x, toplevel.xsurface->y };
+        }
+        toplevel.maximized = true;
+        wlr_xwayland_surface_set_maximized(toplevel.xsurface, true, true);
+        x11_update_frame(toplevel);
+
+        auto const box = x11_usable_workarea(*toplevel.server);
+        int const frame_left = toplevel.frame_decorated ? toplevel.frame_left : 0;
+        int const frame_right = toplevel.frame_decorated ? toplevel.frame_right : 0;
+        int const frame_top = toplevel.frame_decorated ? toplevel.frame_top : 0;
+        int const frame_bottom = toplevel.frame_decorated ? toplevel.frame_bottom : 0;
+        int const content_width = max(1, box.width - frame_left - frame_right);
+        int const content_height = max(1, box.height - frame_top - frame_bottom);
+        x11_configure_geometry(toplevel, box.x, box.y, content_width, content_height);
+        dbgln("WindowServer: maximized X11 window '{}' at {},{} size {}x{}", toplevel.title, box.x, box.y, content_width, content_height);
+        return;
+    }
+
+    if (!toplevel.maximized) {
+        wlr_xwayland_surface_set_maximized(toplevel.xsurface, false, false);
+        return;
+    }
+    toplevel.maximized = false;
+    wlr_xwayland_surface_set_maximized(toplevel.xsurface, false, false);
+    int const width = toplevel.restore_size.width() > 0 ? toplevel.restore_size.width() : toplevel.xsurface->width;
+    int const height = toplevel.restore_size.height() > 0 ? toplevel.restore_size.height() : toplevel.xsurface->height;
+    int const x = toplevel.restore_size.width() > 0 ? toplevel.restore_position.x() : toplevel.xsurface->x;
+    int const y = toplevel.restore_size.height() > 0 ? toplevel.restore_position.y() : toplevel.xsurface->y;
+    x11_configure_geometry(toplevel, x, y, width, height);
+    dbgln("WindowServer: restored X11 window '{}' at {},{} size {}x{}", toplevel.title, x, y, width, height);
+}
+
+void x11_set_fullscreen(X11Toplevel& toplevel, bool fullscreen)
+{
+    if (!toplevel.xsurface || toplevel.override_redirect)
+        return;
+
+    if (fullscreen) {
+        if (toplevel.fullscreen) {
+            wlr_xwayland_surface_set_fullscreen(toplevel.xsurface, true);
+            return;
+        }
+        if (!toplevel.maximized) {
+            toplevel.restore_size = { toplevel.xsurface->width, toplevel.xsurface->height };
+            toplevel.restore_position = { toplevel.xsurface->x, toplevel.xsurface->y };
+        }
+        toplevel.fullscreen = true;
+        wlr_xwayland_surface_set_fullscreen(toplevel.xsurface, true);
+        wlr_box box { };
+        wlr_output_layout_get_box(toplevel.server->output_layout, toplevel.server->primary_output, &box);
+        x11_update_frame(toplevel);
+        if (!wlr_box_empty(&box))
+            x11_configure_geometry(toplevel, box.x, box.y, box.width, box.height);
+        dbgln("WindowServer: fullscreen X11 window '{}' at {},{} size {}x{}", toplevel.title, box.x, box.y, box.width, box.height);
+        return;
+    }
+
+    if (!toplevel.fullscreen) {
+        wlr_xwayland_surface_set_fullscreen(toplevel.xsurface, false);
+        return;
+    }
+    toplevel.fullscreen = false;
+    wlr_xwayland_surface_set_fullscreen(toplevel.xsurface, false);
+    if (toplevel.maximized) {
+        x11_set_maximized(toplevel, true);
+        return;
+    }
+    int const width = toplevel.restore_size.width() > 0 ? toplevel.restore_size.width() : toplevel.xsurface->width;
+    int const height = toplevel.restore_size.height() > 0 ? toplevel.restore_size.height() : toplevel.xsurface->height;
+    int const x = toplevel.restore_size.width() > 0 ? toplevel.restore_position.x() : toplevel.xsurface->x;
+    int const y = toplevel.restore_size.height() > 0 ? toplevel.restore_position.y() : toplevel.xsurface->y;
+    x11_configure_geometry(toplevel, x, y, width, height);
+    dbgln("WindowServer: unfullscreened X11 window '{}' at {},{} size {}x{}", toplevel.title, x, y, width, height);
 }
 
 static void x11_request_configure(wl_listener* listener, void* data)
@@ -372,6 +616,24 @@ static void x11_request_activate(wl_listener* listener, void*)
     toplevel = wl_container_of(listener, toplevel, request_activate);
     if (!toplevel->override_redirect)
         focus_x11_toplevel(*toplevel->server, toplevel);
+}
+
+static void x11_request_maximize(wl_listener* listener, void*)
+{
+    X11Toplevel* toplevel = nullptr;
+    toplevel = wl_container_of(listener, toplevel, request_maximize);
+    bool const maximized = toplevel->xsurface->maximized_horz || toplevel->xsurface->maximized_vert;
+    if (maximized != toplevel->maximized)
+        x11_set_maximized(*toplevel, maximized);
+}
+
+static void x11_request_fullscreen(wl_listener* listener, void*)
+{
+    X11Toplevel* toplevel = nullptr;
+    toplevel = wl_container_of(listener, toplevel, request_fullscreen);
+    bool const fullscreen = toplevel->xsurface->fullscreen;
+    if (fullscreen != toplevel->fullscreen)
+        x11_set_fullscreen(*toplevel, fullscreen);
 }
 
 static void x11_set_title(wl_listener* listener, void*)
@@ -613,6 +875,46 @@ static void x11_set_hints(wl_listener* listener, void*)
     x11_fetch_icon(*toplevel);
 }
 
+// The client changed its Motif decoration hints (SDL sets these just after
+// window creation, sometimes after the first frame was laid out).
+static void x11_set_decorations(wl_listener* listener, void*)
+{
+    X11Toplevel* toplevel = nullptr;
+    toplevel = wl_container_of(listener, toplevel, set_decorations);
+    x11_update_frame(*toplevel);
+    if (!toplevel->mapped)
+        return;
+    // Maximized geometry depends on the frame insets, so refit if the frame went
+    // away or appeared after the window was maximized.
+    if (toplevel->maximized)
+        x11_set_maximized(*toplevel, true);
+    else
+        x11_place_frame(*toplevel);
+}
+
+// The X server applied a geometry change directly (override-redirect menus and
+// tooltips, or a client resizing itself): mirror it into the scene.
+static void x11_set_geometry(wl_listener* listener, void*)
+{
+    X11Toplevel* toplevel = nullptr;
+    toplevel = wl_container_of(listener, toplevel, set_geometry);
+    if (!toplevel->mapped)
+        return;
+    x11_update_frame(*toplevel);
+    x11_place_frame(*toplevel);
+}
+
+static void x11_set_override_redirect(wl_listener* listener, void*)
+{
+    X11Toplevel* toplevel = nullptr;
+    toplevel = wl_container_of(listener, toplevel, set_override_redirect);
+    toplevel->override_redirect = toplevel->xsurface->override_redirect;
+    if (!toplevel->mapped)
+        return;
+    x11_update_frame(*toplevel);
+    x11_place_frame(*toplevel);
+}
+
 static void server_new_xwayland_surface(wl_listener* listener, void* data)
 {
     Server* server = nullptr;
@@ -642,6 +944,10 @@ static void server_new_xwayland_surface(wl_listener* listener, void* data)
     wl_signal_add(&xsurface->events.request_close, &toplevel->request_close);
     toplevel->request_activate.notify = x11_request_activate;
     wl_signal_add(&xsurface->events.request_activate, &toplevel->request_activate);
+    toplevel->request_maximize.notify = x11_request_maximize;
+    wl_signal_add(&xsurface->events.request_maximize, &toplevel->request_maximize);
+    toplevel->request_fullscreen.notify = x11_request_fullscreen;
+    wl_signal_add(&xsurface->events.request_fullscreen, &toplevel->request_fullscreen);
     toplevel->set_title.notify = x11_set_title;
     wl_signal_add(&xsurface->events.set_title, &toplevel->set_title);
     toplevel->set_class.notify = x11_set_class;
@@ -650,6 +956,12 @@ static void server_new_xwayland_surface(wl_listener* listener, void* data)
     wl_signal_add(&xsurface->events.set_icon, &toplevel->set_icon);
     toplevel->set_hints.notify = x11_set_hints;
     wl_signal_add(&xsurface->events.set_hints, &toplevel->set_hints);
+    toplevel->set_decorations.notify = x11_set_decorations;
+    wl_signal_add(&xsurface->events.set_decorations, &toplevel->set_decorations);
+    toplevel->set_geometry.notify = x11_set_geometry;
+    wl_signal_add(&xsurface->events.set_geometry, &toplevel->set_geometry);
+    toplevel->set_override_redirect.notify = x11_set_override_redirect;
+    wl_signal_add(&xsurface->events.set_override_redirect, &toplevel->set_override_redirect);
     toplevel->request_skip_taskbar.notify = x11_request_skip_taskbar;
     wl_signal_add(&xsurface->events.request_skip_taskbar, &toplevel->request_skip_taskbar);
     toplevel->request_demands_attention.notify = x11_request_demands_attention;

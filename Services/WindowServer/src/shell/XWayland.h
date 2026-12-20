@@ -11,6 +11,9 @@
 X11Toplevel* x11_toplevel_for_wlr_surface(Server& server, wlr_surface* surface);
 bool x11_surface_at(Server& server, double lx, double ly, wlr_surface** surface, double* sx, double* sy);
 void focus_x11_toplevel(Server& server, X11Toplevel* toplevel);
+// Apply a client's initial or requested _NET_WM_STATE geometry.
+void x11_set_maximized(X11Toplevel& toplevel, bool maximized);
+void x11_set_fullscreen(X11Toplevel& toplevel, bool fullscreen);
 wlr_surface* window_surface_at(Server& server, double lx, double ly, double* sx, double* sy);
 void focus_window_at(Server& server, double lx, double ly);
 

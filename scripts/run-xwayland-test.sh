@@ -77,6 +77,15 @@ if command -v cc >/dev/null && pkg-config --exists xcb xcb-ewmh; then
     cc -O2 "$SDE_ROOT/Tools/testing/x11-icon-test.c" $(pkg-config --cflags --libs xcb xcb-ewmh) -o "$XICON" 2>/dev/null || true
 fi
 
+# An X11 client that restores a window maximized / at an oversized saved
+# geometry (what Steam does when its saved window bounds are larger than SDE's
+# output).
+XPLACE="$TOOLS_BUILD/x11-placement-test"
+if command -v cc >/dev/null; then
+    mkdir -p "$TOOLS_BUILD"
+    cc -O2 "$SDE_ROOT/Tools/testing/x11-placement-test.c" -lX11 -o "$XPLACE" 2>/dev/null || true
+fi
+
 fail=0
 
 run_case() {
@@ -166,6 +175,37 @@ if [[ -x "$XICON" && -n "$DISP" ]]; then
     fi
 else
     echo "  note: x11-icon-test unavailable; skipping the icon/class check"
+fi
+# X11 window placement: an initial _NET_WM_STATE_MAXIMIZED_* window must be
+# configured to the current workarea even if it asked for a size saved on a
+# larger display (Steam restores its previous monitor's bounds this way), and
+# an oversized non-maximized window must be anchored at the workarea origin
+# instead of keeping a positive x/y that pushes it off to the right.
+if [[ -x "$XPLACE" && -n "$DISP" ]]; then
+    env -u WAYLAND_DISPLAY DISPLAY="$DISP" timeout 10 "$XPLACE" maximized >"$R/xplace-max.out" 2>"$R/xplace-max.err" || true
+    if grep -qF "geometry=0,0 1280x720" "$R/xplace-max.out"; then
+        echo "  ok: an initial maximized X11 window is configured to the workarea"
+    else
+        echo "  FAIL: initial maximized X11 window geometry: $(cat "$R/xplace-max.out" 2>/dev/null)"; fail=1
+    fi
+    if grep -qF "maximized X11 window 'xplacement-max' at 0,0 size 1280x720" "$R/comp.log"; then
+        echo "  ok: the compositor maximized the X11 window itself"
+    else
+        echo "  FAIL: the compositor did not log maximizing the X11 window"; fail=1
+    fi
+    env -u WAYLAND_DISPLAY DISPLAY="$DISP" timeout 10 "$XPLACE" oversize >"$R/xplace-over.out" 2>"$R/xplace-over.err" || true
+    if grep -qF "X11 window mapped 'xplacement-oversize' at 0,0" "$R/comp.log"; then
+        echo "  ok: an oversized X11 window is anchored at the workarea origin"
+    else
+        echo "  FAIL: an oversized X11 window was placed off to the right/bottom"; fail=1
+    fi
+    if grep -qF "geometry=250,120 1400x800" "$R/xplace-over.out"; then
+        echo "  ok: an oversized non-maximized X11 window keeps its client size"
+    else
+        echo "  FAIL: oversized client geometry: $(cat "$R/xplace-over.out" 2>/dev/null)"; fail=1
+    fi
+else
+    echo "  note: x11-placement-test unavailable; skipping the placement check"
 fi
 # The LaunchServer spawns apps; it must adopt the session Xwayland DISPLAY (not
 # the host's), or X11 apps it spawns open on the host X server.

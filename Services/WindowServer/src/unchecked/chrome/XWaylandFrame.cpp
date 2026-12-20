@@ -37,7 +37,8 @@ void x11_update_frame(X11Toplevel& toplevel)
     if (content_width <= 0 || content_height <= 0)
         return;
 
-    bool decorate = !toplevel.override_redirect && xsurface->decorations == WLR_XWAYLAND_SURFACE_DECORATIONS_ALL;
+    bool decorate = !toplevel.override_redirect && !toplevel.fullscreen
+        && xsurface->decorations == WLR_XWAYLAND_SURFACE_DECORATIONS_ALL;
     if (!decorate) {
         toplevel.frame_decorated = false;
         toplevel.frame_left = toplevel.frame_top = toplevel.frame_right = toplevel.frame_bottom = 0;
@@ -198,23 +199,9 @@ static void x11_frame_button_action(X11Toplevel& toplevel, int button_index)
     case 0:
         wlr_xwayland_surface_close(toplevel.xsurface);
         break;
-    case 1: {
-        toplevel.maximized = !toplevel.maximized;
-        if (toplevel.maximized) {
-            toplevel.restore_size = { toplevel.xsurface->width, toplevel.xsurface->height };
-            wlr_xwayland_surface_set_maximized(toplevel.xsurface, true, true);
-            wlr_box box { };
-            wlr_output_layout_get_box(toplevel.server->output_layout, nullptr, &box);
-            wlr_scene_node_set_position(&toplevel.scene_tree->node, box.x, box.y);
-            wlr_xwayland_surface_configure(toplevel.xsurface, box.x, box.y, box.width, box.height);
-        } else {
-            wlr_xwayland_surface_set_maximized(toplevel.xsurface, false, false);
-            int w = toplevel.restore_size.width() > 0 ? toplevel.restore_size.width() : toplevel.xsurface->width;
-            int h = toplevel.restore_size.height() > 0 ? toplevel.restore_size.height() : toplevel.xsurface->height;
-            wlr_xwayland_surface_configure(toplevel.xsurface, static_cast<int>(toplevel.scene_tree->node.x), static_cast<int>(toplevel.scene_tree->node.y), w, h);
-        }
+    case 1:
+        x11_set_maximized(toplevel, !toplevel.maximized);
         break;
-    }
     case 2:
         wlr_xwayland_surface_set_minimized(toplevel.xsurface, true);
         break;
