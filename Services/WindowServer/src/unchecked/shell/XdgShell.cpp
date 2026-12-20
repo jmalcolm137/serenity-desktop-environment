@@ -218,6 +218,7 @@ static void toplevel_unmap(wl_listener* listener, void*)
     // Hide the compositor-drawn frame along with the client's surface. The frame
     // buffer is a child of this tree and isn't tied to the wl_surface lifetime.
     wlr_scene_node_set_enabled(&toplevel->scene_tree->node, false);
+    update_fullscreen_layering(*toplevel->server);
     forget_grab_window(*toplevel->server, *toplevel);
     // An application whose windows have all closed is no longer part of the
     // session to restore.
@@ -359,6 +360,7 @@ static void toplevel_destroy(wl_listener* listener, void*)
             decoration->toplevel = nullptr;
     }
     remove_owned(server.toplevels, toplevel);
+    update_fullscreen_layering(server);
 }
 
 void toplevel_begin_interactive(Toplevel& toplevel, CursorMode mode, uint32_t edges)
@@ -583,6 +585,7 @@ static void toplevel_request_fullscreen(wl_listener* listener, void*)
         wlr_scene_node_set_position(&toplevel->scene_tree->node, toplevel->restore_position.x(), toplevel->restore_position.y());
         wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, toplevel->restore_size.width(), toplevel->restore_size.height());
     }
+    update_fullscreen_layering(server);
     toplevel_update_frame(*toplevel);
 }
 

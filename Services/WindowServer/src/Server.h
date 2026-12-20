@@ -86,6 +86,9 @@ struct Server {
     // dismiss its menus (see maybe_dismiss_layer_menus).
     Vector<wl_resource*> serenity_window_managers;
     wlr_security_context_manager_v1* security_context_manager { nullptr };
+    // An active fullscreen window covers the top layer (Taskbar/applets); see
+    // update_fullscreen_layering().
+    bool fullscreen_covers_top_layer { false };
     bool show_desktop { false };
     // The (single) window menu, if any is open.
     WindowMenu window_menu;

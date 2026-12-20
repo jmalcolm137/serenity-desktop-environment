@@ -254,6 +254,7 @@ void focus_x11_toplevel(Server& server, X11Toplevel* toplevel)
     x11_raise_overrides_above(*toplevel);
     x11_raise_above_windows(server);
     toplevel->frame_active = true;
+    update_fullscreen_layering(server);
     wlr_xwayland_surface_activate(toplevel->xsurface, true);
     if (toplevel->frame_decorated)
         x11_update_frame(*toplevel);
@@ -347,6 +348,7 @@ static void x11_surface_unmap(wl_listener* listener, void*)
     toplevel = wl_container_of(listener, toplevel, surface_unmap);
     toplevel->mapped = false;
     wlr_scene_node_set_enabled(&toplevel->scene_tree->node, false);
+    update_fullscreen_layering(*toplevel->server);
     if (toplevel->wm_id != 0)
         WindowManager::emit_window_state(*toplevel);
 }
@@ -457,6 +459,7 @@ static void x11_surface_destroy(wl_listener* listener, void*)
     if (toplevel->xsurface)
         toplevel->xsurface->data = nullptr;
     remove_owned(server.x11_toplevels, toplevel);
+    update_fullscreen_layering(server);
 }
 
 // Place the window's frame origin at the client's requested position, keeping the
@@ -570,6 +573,7 @@ void x11_set_fullscreen(X11Toplevel& toplevel, bool fullscreen)
         x11_update_frame(toplevel);
         if (!wlr_box_empty(&box))
             x11_configure_geometry(toplevel, box.x, box.y, box.width, box.height);
+        update_fullscreen_layering(*toplevel.server);
         dbgln("WindowServer: fullscreen X11 window '{}' at {},{} size {}x{}", toplevel.title, box.x, box.y, box.width, box.height);
         return;
     }
@@ -580,6 +584,7 @@ void x11_set_fullscreen(X11Toplevel& toplevel, bool fullscreen)
     }
     toplevel.fullscreen = false;
     wlr_xwayland_surface_set_fullscreen(toplevel.xsurface, false);
+    update_fullscreen_layering(*toplevel.server);
     if (toplevel.maximized) {
         x11_set_maximized(toplevel, true);
         return;

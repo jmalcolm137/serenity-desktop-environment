@@ -1,10 +1,12 @@
 // X11 placement test client for scripts/run-xwayland-test.sh.
 //
-// Usage: x11-placement-test <maximized|oversize>
+// Usage: x11-placement-test <maximized|oversize|fullscreen>
 //
 // The maximized mode reproduces an app (e.g. Steam) restoring a window sized
 // for another display with _NET_WM_STATE_MAXIMIZED_{VERT,HORZ} set: the
 // compositor must configure it to the current usable workarea.
+// The fullscreen mode restores a window with _NET_WM_STATE_FULLSCREEN set: it
+// must fill the whole output and cover the top layer (Taskbar) while active.
 // The oversize mode creates an oversized non-maximized window at a positive
 // saved x/y; the compositor must keep its visible origin at the workarea origin.
 // The client prints the ConfigureNotify geometry it ends up with.
@@ -25,6 +27,8 @@ static Atom intern(Display* dpy, char const* name)
 int main(int argc, char** argv)
 {
     int const maximized = argc > 1 && strcmp(argv[1], "maximized") == 0;
+    int const fullscreen = argc > 1 && strcmp(argv[1], "fullscreen") == 0;
+    int const fills_output = maximized || fullscreen;
     Display* dpy = XOpenDisplay(NULL);
     if (!dpy) {
         fprintf(stderr, "x11-placement-test: cannot connect to X server\n");
@@ -32,10 +36,10 @@ int main(int argc, char** argv)
     }
     int screen = DefaultScreen(dpy);
     Window root = RootWindow(dpy, screen);
-    int const requested_x = maximized ? 0 : 250;
-    int const requested_y = maximized ? 0 : 120;
-    unsigned const requested_w = maximized ? 1920 : 1400;
-    unsigned const requested_h = maximized ? 1036 : 800;
+    int const requested_x = fills_output ? 0 : 250;
+    int const requested_y = fills_output ? 0 : 120;
+    unsigned const requested_w = fills_output ? 1920 : 1400;
+    unsigned const requested_h = fills_output ? 1036 : 800;
     Window win = XCreateSimpleWindow(dpy, root, requested_x, requested_y, requested_w, requested_h, 0, 0, 0);
 
     // Borderless client-side decorations, like Steam's main window.
@@ -51,7 +55,7 @@ int main(int argc, char** argv)
 
     XClassHint class_hint = { "xplacement", "XPlacementTest" };
     XSetClassHint(dpy, win, &class_hint);
-    XStoreName(dpy, win, maximized ? "xplacement-max" : "xplacement-oversize");
+    XStoreName(dpy, win, maximized ? "xplacement-max" : fullscreen ? "xplacement-full" : "xplacement-oversize");
 
     XSizeHints size_hints;
     memset(&size_hints, 0, sizeof(size_hints));
@@ -62,13 +66,18 @@ int main(int argc, char** argv)
     size_hints.height = requested_h;
     XSetWMNormalHints(dpy, win, &size_hints);
 
-    if (maximized) {
+    if (maximized || fullscreen) {
         Atom state = intern(dpy, "_NET_WM_STATE");
-        Atom atoms[2] = {
-            intern(dpy, "_NET_WM_STATE_MAXIMIZED_VERT"),
-            intern(dpy, "_NET_WM_STATE_MAXIMIZED_HORZ"),
-        };
-        XChangeProperty(dpy, win, state, XA_ATOM, 32, PropModeReplace, (unsigned char*)atoms, 2);
+        Atom atoms[2];
+        int atom_count = 1;
+        if (fullscreen) {
+            atoms[0] = intern(dpy, "_NET_WM_STATE_FULLSCREEN");
+        } else {
+            atoms[0] = intern(dpy, "_NET_WM_STATE_MAXIMIZED_VERT");
+            atoms[1] = intern(dpy, "_NET_WM_STATE_MAXIMIZED_HORZ");
+            atom_count = 2;
+        }
+        XChangeProperty(dpy, win, state, XA_ATOM, 32, PropModeReplace, (unsigned char*)atoms, atom_count);
     }
 
     XSelectInput(dpy, win, StructureNotifyMask);

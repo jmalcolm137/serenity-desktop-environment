@@ -9,6 +9,7 @@
 #include "Frame.h"
 #include "InputMethod.h"
 #include "Keyboard.h"
+#include "LayerShell.h"
 #include "Pointer.h"
 #include "Trace.h"
 #include "WindowManager.h"
@@ -114,6 +115,7 @@ void focus_toplevel(Server& server, Toplevel* toplevel)
     raise_transients_above(server, toplevel);
     wlr_xdg_toplevel_set_activated(toplevel->xdg_toplevel, true);
     toplevel->frame_active = true;
+    update_fullscreen_layering(server);
     toplevel_update_frame(*toplevel);
     // Report the new active window so the Taskbar marks its button (and sinks the
     // others).

@@ -14,6 +14,10 @@ Output* output_for(Server& server, wlr_output* output);
 Gfx::IntRect primary_usable_area(Server& server);
 Gfx::Palette const& current_palette(Server&);
 void arrange_layers(Server& server, wlr_output* output);
+// Fullscreen windows must cover shell panels too: while an active visible
+// fullscreen window exists, keep the top layer (Taskbar/applets) below the
+// windows tree; restore it otherwise.
+void update_fullscreen_layering(Server& server);
 
 void initialize_layer_shell(Server&);
 

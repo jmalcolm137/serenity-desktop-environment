@@ -106,6 +106,47 @@ void arrange_layers(Server& server, wlr_output* output)
     update_xwayland_workareas(server);
 }
 
+// Layer-shell puts the Taskbar and applets in the top layer, above ordinary
+// windows. An active fullscreen window is supposed to fill the output, so it
+// must cover that layer too (a fullscreen game otherwise leaves the Taskbar
+// visible and clickable across its bottom edge). Move the top tree below the
+// windows tree for the duration of the fullscreen window, leaving the overlay
+// layer (menus, tooltips, the window switcher, session lock) above it.
+void update_fullscreen_layering(Server& server)
+{
+    if (!server.top_tree || !server.windows_tree)
+        return;
+
+    bool active_fullscreen = false;
+    for (auto& toplevel : server.toplevels) {
+        if (toplevel->mapped && !toplevel->minimized && toplevel->fullscreen && toplevel->frame_active
+            && toplevel->scene_tree && toplevel->scene_tree->node.enabled) {
+            active_fullscreen = true;
+            break;
+        }
+    }
+    if (!active_fullscreen) {
+        for (auto& toplevel : server.x11_toplevels) {
+            if (toplevel->mapped && !toplevel->override_redirect && toplevel->fullscreen && toplevel->frame_active
+                && toplevel->scene_tree && toplevel->scene_tree->node.enabled) {
+                active_fullscreen = true;
+                break;
+            }
+        }
+    }
+
+    if (active_fullscreen == server.fullscreen_covers_top_layer)
+        return;
+    server.fullscreen_covers_top_layer = active_fullscreen;
+    if (active_fullscreen) {
+        wlr_scene_node_place_below(&server.top_tree->node, &server.windows_tree->node);
+        dbgln("WindowServer: active fullscreen window covers the top layer");
+    } else {
+        wlr_scene_node_place_above(&server.top_tree->node, &server.windows_tree->node);
+        dbgln("WindowServer: top layer restored above normal windows");
+    }
+}
+
 // On_demand layer surfaces (client popups: the Wi-Fi network list and its
 // passphrase field, ComboBox dropdowns, …) take keyboard focus while they are
 // mapped, so their text fields can be typed into. Panels, the desktop and

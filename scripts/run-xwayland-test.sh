@@ -193,6 +193,31 @@ if [[ -x "$XPLACE" && -n "$DISP" ]]; then
     else
         echo "  FAIL: the compositor did not log maximizing the X11 window"; fail=1
     fi
+    # A fullscreen X11 window fills the whole output (not the workarea) and,
+    # while active, covers the top layer (Taskbar/applets). Leaving fullscreen
+    # puts the top layer back above normal windows.
+    env -u WAYLAND_DISPLAY DISPLAY="$DISP" timeout 10 "$XPLACE" fullscreen >"$R/xplace-full.out" 2>"$R/xplace-full.err" || true
+    if grep -qF "geometry=0,0 1280x720" "$R/xplace-full.out"; then
+        echo "  ok: an initial fullscreen X11 window fills the output"
+    else
+        echo "  FAIL: initial fullscreen X11 window geometry: $(cat "$R/xplace-full.out" 2>/dev/null)"; fail=1
+    fi
+    if grep -qF "fullscreen X11 window 'xplacement-full' at 0,0 size 1280x720" "$R/comp.log"; then
+        echo "  ok: the compositor logged the fullscreen X11 window"
+    else
+        echo "  FAIL: the compositor did not log the fullscreen X11 window"; fail=1
+    fi
+    if grep -qF "active fullscreen window covers the top layer" "$R/comp.log"; then
+        echo "  ok: a fullscreen X11 window covers the top layer (Taskbar/applets)"
+    else
+        echo "  FAIL: the fullscreen X11 window did not cover the top layer"; fail=1
+    fi
+    for _ in $(seq 1 40); do grep -qF "top layer restored above normal windows" "$R/comp.log" && break; sleep 0.1; done
+    if grep -qF "top layer restored above normal windows" "$R/comp.log"; then
+        echo "  ok: the top layer is restored after fullscreen ends"
+    else
+        echo "  FAIL: the top layer was not restored after fullscreen ended"; fail=1
+    fi
     env -u WAYLAND_DISPLAY DISPLAY="$DISP" timeout 10 "$XPLACE" oversize >"$R/xplace-over.out" 2>"$R/xplace-over.err" || true
     if grep -qF "X11 window mapped 'xplacement-oversize' at 0,0" "$R/comp.log"; then
         echo "  ok: an oversized X11 window is anchored at the workarea origin"

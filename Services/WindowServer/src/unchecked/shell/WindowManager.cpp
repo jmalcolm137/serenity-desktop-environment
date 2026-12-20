@@ -28,6 +28,7 @@
 #include "Compositor.h"
 #include "Config.h"
 #include "Frame.h"
+#include "LayerShell.h"
 #include "Trace.h"
 #include "XWaylandFrame.h"
 #include <WindowServer/SystemEffects.h>
@@ -549,6 +550,7 @@ void update_toplevel_visibility(Toplevel& toplevel)
     } else if (!was_visible && !toplevel.client_side_decorations && !toplevel.fullscreen) {
         toplevel_update_frame(toplevel);
     }
+    update_fullscreen_layering(*toplevel.server);
 }
 
 void on_toplevel_mapped(Toplevel& toplevel)
@@ -633,6 +635,7 @@ void update_x11_toplevel_visibility(X11Toplevel& toplevel)
     } else if (!was_visible && toplevel.frame_decorated) {
         x11_update_frame(toplevel);
     }
+    update_fullscreen_layering(*toplevel.server);
     dbgln("WindowServer: X11 window {} workspace {},{} visible={}", toplevel.wm_id, toplevel.workspace_row, toplevel.workspace_column, visible);
 }
 
