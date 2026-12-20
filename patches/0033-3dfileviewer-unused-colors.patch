@@ -1,0 +1,27 @@
+diff --git a/Userland/Applications/3DFileViewer/Mesh.cpp b/Userland/Applications/3DFileViewer/Mesh.cpp
+index 90b9781e3f..03281ad7aa 100644
+--- a/Userland/Applications/3DFileViewer/Mesh.cpp
++++ b/Userland/Applications/3DFileViewer/Mesh.cpp
+@@ -7,22 +7,11 @@
+  */
+ 
+ #include <LibGL/GL/gl.h>
+-#include <LibGfx/Color.h>
+ #include <LibGfx/Vector3.h>
+ #include <LibGfx/Vector4.h>
+ 
+ #include "Mesh.h"
+ 
+-Color const colors[] {
+-    Color::Red,
+-    Color::Green,
+-    Color::Blue,
+-    Color::Magenta,
+-    Color::Yellow,
+-    Color::Cyan,
+-    Color::White
+-};
+-
+ Mesh::Mesh(Vector<Vertex> vertices, Vector<TexCoord> tex_coords, Vector<Vertex> normals, Vector<Triangle> triangles)
+     : m_vertex_list(move(vertices))
+     , m_tex_coords(move(tex_coords))
