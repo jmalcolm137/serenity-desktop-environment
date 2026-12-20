@@ -2,7 +2,7 @@
 
 **Status:** Active gate · **Date:** 2026-12-14
 **Tool:** safe-c 0.5.11 (`safecc`/`safec++`, clang 24.0.0git), lifetime-safety analysis
-**Revisions (last verified):** `serenity-desktop-environment` `b34b813`, `libgui-wayland` `cf32b35`
+**Revisions (last verified):** `serenity-desktop-environment` `ef3a5f3`, `libgui-wayland` `cf32b35`
 
 > Scope note: the strict `--scope sde` gate covers the checked SDE files listed
 > below and the lifetime gate covers LibWM, LibGUI and the WindowServer build.
