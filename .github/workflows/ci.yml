@@ -50,11 +50,11 @@ jobs:
               run: scripts/check-format.sh
             - name: Bash syntax check
               run: |
-                  for f in scripts/*.sh scripts/lib/*.sh; do
+                  for f in scripts/*.sh scripts/lib/*.sh scripts/workflows/*.sh; do
                       bash -n "$f"
                   done
             - name: ShellCheck
-              run: shellcheck -S warning scripts/*.sh scripts/lib/*.sh
+              run: shellcheck -S warning scripts/*.sh scripts/lib/*.sh scripts/workflows/*.sh
 
     # Is the image still built from the framework this branch needs?
     #
