@@ -183,8 +183,23 @@ BatteryWidget::BatteryWidget(StringView power_supply_root, StringView backlight_
     : m_power_supply_root(power_supply_root)
     , m_brightness(backlight_root)
 {
+    // The brightness keys are handled by the compositor, so the applet learns
+    // about them by polling sysfs. While the popup is open, poll quickly enough
+    // for the slider to follow the keys; the 5 s battery poll is far too slow.
+    m_brightness_timer = Core::Timer::create_repeating(100, [this] {
+        refresh_brightness();
+    }, this);
     refresh();
     start_timer(5000);
+}
+
+void BatteryWidget::refresh_brightness()
+{
+    if (!m_brightness.refresh())
+        return;
+    log_brightness_if_changed();
+    if (m_details)
+        m_details->set_brightness(m_brightness.has_backlight(), m_brightness.percentage());
 }
 
 void BatteryWidget::set_show_percentage(bool show_percentage)
@@ -366,14 +381,20 @@ void BatteryWidget::set_popup_visible(bool visible)
         return;
 
     if (visible) {
+        m_brightness.refresh();
+        log_brightness_if_changed();
         m_details->set_batteries(m_batteries);
         m_details->set_brightness(m_brightness.has_backlight(), m_brightness.percentage());
         reposition_popup();
         m_popup->show();
+        if (m_brightness_timer)
+            m_brightness_timer->start();
         auto rect = m_popup->rect();
         dbgln("BatteryApplet: popup shown at {},{} ({}x{})", rect.x(), rect.y(), rect.width(), rect.height());
     } else {
         m_popup->hide();
+        if (m_brightness_timer)
+            m_brightness_timer->stop();
     }
 }
 

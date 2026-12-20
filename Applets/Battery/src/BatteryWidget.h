@@ -8,6 +8,7 @@
 
 #include <AK/Function.h>
 #include <AK/Vector.h>
+#include <LibCore/Timer.h>
 #include <LibGUI/Frame.h>
 #include <LibGUI/HorizontalSlider.h>
 #include <LibGUI/Widget.h>
@@ -68,6 +69,7 @@ private:
     virtual void applet_area_rect_change_event(GUI::AppletAreaRectChangeEvent&) override;
 
     void refresh();
+    void refresh_brightness();
     void update_tooltip();
     void set_popup_visible(bool);
     void reposition_popup();
@@ -81,6 +83,7 @@ private:
     Optional<ByteString> m_logged_brightness_device;
     Optional<int> m_logged_brightness_percentage;
     bool m_show_percentage { true };
+    RefPtr<Core::Timer> m_brightness_timer;
     RefPtr<GUI::Window> m_popup;
     RefPtr<BatteryDetailsWidget> m_details;
     RefPtr<GUI::Menu> m_context_menu;

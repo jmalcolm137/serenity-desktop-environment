@@ -250,6 +250,23 @@ if [[ -n "${BX:-}" && -n "${BY:-}" && -x "$VI" ]]; then
             echo "  FAIL: brightness slider left backlight at $slider_raw (popup $PX,$PY ${PW}x${PH}; clicked $SX,$SY)"
             fail=1
         fi
+
+        # While the popup is open, an external brightness change (a key press)
+        # must reach the slider promptly, not wait for the 5 s battery poll.
+        echo 800 > "$BACKLIGHT/intel_backlight/brightness"
+        sleep 0.3
+        env WAYLAND_DISPLAY="$DPMS_SOCK" "$VI" --extent 1280 720 \
+            --key 224 press --sleep 40 --key 224 release --linger 200 >/dev/null 2>&1 || true
+        for _ in $(seq 1 15); do
+            grep -qF "BatteryApplet: backlight intel_backlight at 75%" "$DPMS_APPLET_LOG" && break
+            sleep 0.1
+        done
+        if grep -qF "BatteryApplet: backlight intel_backlight at 75%" "$DPMS_APPLET_LOG" && [[ "$(cat "$BACKLIGHT/intel_backlight/brightness")" == 750 ]]; then
+            echo "  ok: the open popup slider follows a brightness-key change promptly (80% -> 75%)"
+        else
+            echo "  FAIL: the open popup did not update promptly after the brightness key"
+            fail=1
+        fi
     else
         echo "  FAIL: could not find the Battery popup geometry in the applet log"
         fail=1
