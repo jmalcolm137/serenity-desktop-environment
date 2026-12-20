@@ -187,6 +187,10 @@ add_executable(WindowServer
     src/unchecked/accessibility/A11yManager.cpp
     # The small AK-side dbus-1 service layer (shared with the portals).
     "${CMAKE_SOURCE_DIR}/Tools/portal/dbus.cpp"
+    # The AudioServer/AudioManager protocol client: volume keys change the
+    # system sink through the running AudioServer service without linking a
+    # second PipeWire client into the compositor.
+    "${SERENITY_SRC}/Userland/Libraries/LibAudio/ConnectionToManagerServer.cpp"
     # Shell protocols and window management (XDG, XWayland, layer-shell, WMS).
     src/unchecked/shell/LayerShell.cpp
     src/unchecked/shell/SerenityWindow.cpp

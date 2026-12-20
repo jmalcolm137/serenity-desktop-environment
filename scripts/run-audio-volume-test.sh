@@ -6,6 +6,7 @@
 #   - the applet initialises from the sink's current volume (40%),
 #   - wheeling over the applet changes the default sink volume (to 35%),
 #   - right-clicking toggles the default sink's mute,
+#   - the volume keys adjust the default sink and the applet follows live,
 #   - an external wpctl change is followed by the applet (next wheel is 75%, not
 #     a step from the stale 35%).
 set -euo pipefail
@@ -97,6 +98,18 @@ wait_volume() {
     done
     return 1
 }
+wait_muted() {
+    local wanted="$1" tries="${2:-40}"
+    for _ in $(seq 1 "$tries"); do
+        if [[ "$wanted" == 1 ]]; then
+            sink_muted && return 0
+        else
+            ! sink_muted && return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
 
 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
 wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.40 >/dev/null
@@ -151,6 +164,48 @@ if ! sink_muted; then
     echo "  ok: right-clicking again unmutes the default sink"
 else
     echo "  FAIL: right-clicking again did not unmute the default sink"; fail=1
+fi
+
+# The volume keys are handled by the compositor via AudioServer: raise 50% ->
+# 55%, then wheel the applet down — it must follow from 55% (to 50%), proving
+# the applet received the key's live volume broadcast. Then the lower-volume and
+# mute keys.
+wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.50 >/dev/null
+sleep 0.3
+env WAYLAND_DISPLAY="$SOCK" "$VIT" --extent 1280 720 \
+    --key 115 press --sleep 50 --key 115 release --linger 200 >/dev/null 2>&1 || true
+if wait_volume 0.55; then
+    echo "  ok: the volume-up key raises the default sink (50% -> 55%)"
+else
+    echo "  FAIL: volume-up key left the default sink at $(sink_volume), expected 0.55"; fail=1
+fi
+env WAYLAND_DISPLAY="$SOCK" "$VIT" --extent 1280 720 \
+    --move "$cx" "$cy" --sleep 100 --axis 0 1 --sleep 200 >/dev/null 2>&1 || true
+if wait_volume 0.50; then
+    echo "  ok: the Audio applet follows a volume-key change live (55% -> 50%)"
+else
+    echo "  FAIL: the applet did not follow the volume-key change (sink $(sink_volume), expected 0.50)"; fail=1
+fi
+env WAYLAND_DISPLAY="$SOCK" "$VIT" --extent 1280 720 \
+    --key 114 press --sleep 50 --key 114 release --linger 200 >/dev/null 2>&1 || true
+if wait_volume 0.45; then
+    echo "  ok: the volume-down key lowers the default sink (50% -> 45%)"
+else
+    echo "  FAIL: volume-down key left the default sink at $(sink_volume), expected 0.45"; fail=1
+fi
+env WAYLAND_DISPLAY="$SOCK" "$VIT" --extent 1280 720 \
+    --key 113 press --sleep 50 --key 113 release --linger 200 >/dev/null 2>&1 || true
+if wait_muted 1; then
+    echo "  ok: the mute key mutes the default sink"
+else
+    echo "  FAIL: the mute key did not mute the default sink"; fail=1
+fi
+env WAYLAND_DISPLAY="$SOCK" "$VIT" --extent 1280 720 \
+    --key 113 press --sleep 50 --key 113 release --linger 200 >/dev/null 2>&1 || true
+if wait_muted 0; then
+    echo "  ok: the mute key again unmutes the default sink"
+else
+    echo "  FAIL: the mute key again did not unmute the default sink"; fail=1
 fi
 
 # An external mixer change must reach the applet.

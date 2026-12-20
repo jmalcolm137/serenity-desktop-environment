@@ -20,6 +20,7 @@
 #include "accessibility/A11yManager.h"
 
 #include <AK/StdLibExtras.h>
+#include <LibAudio/ConnectionToManagerServer.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibHardware/Brightness.h>
@@ -120,6 +121,98 @@ static bool handle_brightness_key(xkb_keysym_t sym)
         }
     }
     return true;
+}
+
+// The Audio applet's manager protocol client, used lazily by the volume keys.
+// Connecting to the running AudioServer service avoids a second PipeWire client
+// (and its thread) in the compositor, and AudioServer's existing broadcast makes
+// the applet update at once.
+class VolumeKeyController {
+public:
+    void adjust_volume(int delta_percentage)
+    {
+        auto* client = ensure_connection();
+        if (!client)
+            return;
+        double const current_volume = client->get_main_mix_volume();
+        int const current_percent = clamp(static_cast<int>(current_volume * 100.0 + 0.5), 0, 100);
+        int const target_percent = clamp(current_percent + delta_percentage, 0, 100);
+        if (target_percent == current_percent)
+            return;
+        if (auto result = client->try_set_main_mix_volume(target_percent / 100.0); result.is_error()) {
+            connection_failed();
+            return;
+        }
+        dbgln("WindowServer: volume {}%", target_percent);
+    }
+
+    void toggle_mute()
+    {
+        auto* client = ensure_connection();
+        if (!client)
+            return;
+        bool const target_muted = !client->is_main_mix_muted();
+        if (auto result = client->try_set_main_mix_muted(target_muted); result.is_error()) {
+            connection_failed();
+            return;
+        }
+        dbgln("WindowServer: volume {}", target_muted ? "muted" : "unmuted");
+    }
+
+private:
+    Audio::ConnectionToManagerServer* ensure_connection()
+    {
+        if (m_client && m_client->is_open())
+            return m_client.ptr();
+        m_client = nullptr;
+        auto created = Audio::ConnectionToManagerServer::try_create();
+        if (created.is_error()) {
+            if (!m_logged_failure) {
+                m_logged_failure = true;
+                dbgln("WindowServer: volume key pressed but AudioServer is not reachable ({})", created.error());
+            }
+            return nullptr;
+        }
+        m_client = created.release_value();
+        m_logged_failure = false;
+        return m_client.ptr();
+    }
+
+    void connection_failed()
+    {
+        m_client = nullptr;
+        if (!m_logged_failure) {
+            m_logged_failure = true;
+            dbgln("WindowServer: volume key lost its connection to AudioServer");
+        }
+    }
+
+    RefPtr<Audio::ConnectionToManagerServer> m_client;
+    bool m_logged_failure { false };
+};
+
+static VolumeKeyController& volume_key_controller()
+{
+    static auto* controller = new VolumeKeyController;
+    return *controller;
+}
+
+static bool handle_volume_key(xkb_keysym_t sym)
+{
+    constexpr int volume_step_percentage = 5;
+    switch (sym) {
+    case XKB_KEY_XF86AudioRaiseVolume:
+        volume_key_controller().adjust_volume(volume_step_percentage);
+        return true;
+    case XKB_KEY_XF86AudioLowerVolume:
+        volume_key_controller().adjust_volume(-volume_step_percentage);
+        return true;
+    case XKB_KEY_XF86AudioMute:
+        volume_key_controller().toggle_mute();
+        return true;
+    default:
+        return false;
+    }
 }
 
 static bool handle_keybinding(Server& server, xkb_keysym_t sym, uint32_t modifiers)
@@ -384,8 +477,10 @@ void keyboard_key(wl_listener* listener, void* data)
         return;
     }
     if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-        for (int i = 0; i < syms_count; ++i)
+        for (int i = 0; i < syms_count; ++i) {
             handled |= handle_brightness_key(syms[i]);
+            handled |= handle_volume_key(syms[i]);
+        }
     }
     bool inhibited = keyboard_shortcuts_inhibited(server, server.seat->keyboard_state.focused_surface);
     if (!inhibited && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {

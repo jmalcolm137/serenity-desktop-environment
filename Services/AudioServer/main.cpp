@@ -22,9 +22,12 @@
 #include "SystemMixer.h"
 #include <LibCore/EventLoop.h>
 #include <LibCore/LocalServer.h>
-#include <LibCore/Timer.h>
+#include <LibCore/Notifier.h>
 #include <LibMain/Main.h>
 #include <pipewire/pipewire.h>
+#include <stdint.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
 
 ErrorOr<int> serenity_main(Main::Arguments)
 {
@@ -36,11 +39,25 @@ ErrorOr<int> serenity_main(Main::Arguments)
 
     // The Audio applet's manager protocol controls the system's default output
     // sink (all applications), so track that sink independently of playback.
+    // Changes are event-driven: the PipeWire callback wakes the main loop through
+    // an eventfd, so no timer polls volume in the background.
+    int const change_fd = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    RefPtr<Core::Notifier> change_notifier;
+    if (change_fd >= 0) {
+        change_notifier = Core::Notifier::construct(change_fd, Core::Notifier::Type::Read);
+        change_notifier->on_activation = [change_fd] {
+            uint64_t counter = 0;
+            (void)::read(change_fd, &counter, sizeof(counter));
+            AudioServer::AudioManagerConnection::sync_main_mix_from_system();
+        };
+        AudioServer::SystemMixer::the().set_change_notifier([change_fd] {
+            uint64_t one = 1;
+            (void)::write(change_fd, &one, sizeof(one));
+        });
+    } else {
+        dbgln("AudioServer: could not create the volume change eventfd");
+    }
     AudioServer::SystemMixer::the().start();
-    auto system_mixer_timer = Core::Timer::create_repeating(100, [] {
-        AudioServer::AudioManagerConnection::sync_main_mix_from_system();
-    });
-    system_mixer_timer->start();
 
     auto server = TRY(Core::LocalServer::try_create());
     TRY(server->take_over_from_system_server("/tmp/session/%sid/portal/audio"sv));
