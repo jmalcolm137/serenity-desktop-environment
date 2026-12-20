@@ -5,8 +5,8 @@
  */
 
 #include "AudioManagerConnection.h"
-#include "Mixer.h"
 #include "PipeWireBackend.h"
+#include "SystemMixer.h"
 
 namespace AudioServer {
 
@@ -34,26 +34,39 @@ void AudioManagerConnection::for_each(Function<void(AudioManagerConnection&)> ca
         callback(*connection);
 }
 
+void AudioManagerConnection::sync_main_mix_from_system()
+{
+    static u64 last_revision = ~0ull;
+    auto state = SystemMixer::the().state();
+    if (state.revision == last_revision)
+        return;
+    last_revision = state.revision;
+    for_each([&](auto& connection) {
+        connection.async_main_mix_volume_changed(state.volume);
+        connection.async_main_mix_muted_state_changed(state.muted);
+    });
+}
+
 void AudioManagerConnection::set_main_mix_muted(bool muted)
 {
-    the_mixer().set_muted(muted);
-    for_each([&](auto& connection) { connection.async_main_mix_muted_state_changed(muted); });
+    SystemMixer::the().set_muted(muted);
+    sync_main_mix_from_system();
 }
 
 Messages::AudioManagerServer::IsMainMixMutedResponse AudioManagerConnection::is_main_mix_muted()
 {
-    return Messages::AudioManagerServer::IsMainMixMutedResponse { the_mixer().is_muted() };
+    return Messages::AudioManagerServer::IsMainMixMutedResponse { SystemMixer::the().is_muted() };
 }
 
 Messages::AudioManagerServer::GetMainMixVolumeResponse AudioManagerConnection::get_main_mix_volume()
 {
-    return Messages::AudioManagerServer::GetMainMixVolumeResponse { the_mixer().main_volume() };
+    return Messages::AudioManagerServer::GetMainMixVolumeResponse { SystemMixer::the().volume() };
 }
 
 void AudioManagerConnection::set_main_mix_volume(double volume)
 {
-    the_mixer().set_main_volume(volume);
-    for_each([&](auto& connection) { connection.async_main_mix_volume_changed(volume); });
+    SystemMixer::the().set_volume(volume);
+    sync_main_mix_from_system();
 }
 
 void AudioManagerConnection::set_device_sample_rate(u32 sample_rate)

@@ -38,6 +38,7 @@ add_executable(AudioServer
     ClientAudioStream.cpp
     Mixer.cpp
     PipeWireBackend.cpp
+    SystemMixer.cpp
     main.cpp)
 
 target_include_directories(AudioServer PRIVATE

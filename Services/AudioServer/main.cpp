@@ -19,8 +19,10 @@
 #include "AudioManagerConnection.h"
 #include "AudioServerConnection.h"
 #include "PipeWireBackend.h"
+#include "SystemMixer.h"
 #include <LibCore/EventLoop.h>
 #include <LibCore/LocalServer.h>
+#include <LibCore/Timer.h>
 #include <LibMain/Main.h>
 #include <pipewire/pipewire.h>
 
@@ -31,6 +33,14 @@ ErrorOr<int> serenity_main(Main::Arguments)
     // PipeWire must be initialised once before any pw_* call; the output stream
     // itself starts lazily when a client first plays.
     pw_init(nullptr, nullptr);
+
+    // The Audio applet's manager protocol controls the system's default output
+    // sink (all applications), so track that sink independently of playback.
+    AudioServer::SystemMixer::the().start();
+    auto system_mixer_timer = Core::Timer::create_repeating(100, [] {
+        AudioServer::AudioManagerConnection::sync_main_mix_from_system();
+    });
+    system_mixer_timer->start();
 
     auto server = TRY(Core::LocalServer::try_create());
     TRY(server->take_over_from_system_server("/tmp/session/%sid/portal/audio"sv));

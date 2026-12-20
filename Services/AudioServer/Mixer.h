@@ -25,7 +25,8 @@ public:
     u64 underrun_count();
     size_t max_buffered();
 
-    // The main mix (the manager volume/mute the Audio applet controls).
+    // Legacy internal main-mix state. The Audio applet now controls the system
+    // PipeWire sink via SystemMixer instead; keep these for protocol helpers.
     double main_volume();
     void set_main_volume(double);
     bool is_muted();

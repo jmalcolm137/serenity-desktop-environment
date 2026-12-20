@@ -63,10 +63,13 @@ unmodified:
   `XKB_DEFAULT_LAYOUT`/`XKB_DEFAULT_VARIANT` to its children from `[Keyboard]`.
 - **LibAudio / AudioServer**: the Audio applet's mixer protocol
   (`/tmp/session/%sid/portal/audiomanager`) is served by the SDE **`AudioServer`
-  service** (spawned on demand by LibWM), backed by the shared `Mixer` (main
-  volume/mute applied to the mixed output) and the PipeWire backend. The applet
-  is an unmodified Serenity client and reaches it over the portal; no shim is
-  linked into it.
+  service** (spawned on demand by LibWM), backed by the shared `Mixer` (the
+  Serenity AudioServer clients' playback stream) and the PipeWire backend. The
+  manager volume/mute controls the default PipeWire sink through `SystemMixer`,
+  so the applet adjusts every application (games, browsers, LibAudio clients),
+  not only AudioServer's own stream, and follows external sink changes. The
+  applet is an unmodified Serenity client and reaches it over the portal; no
+  shim is linked into it.
 
 ## 4. Session integration
 

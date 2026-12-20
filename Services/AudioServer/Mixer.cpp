@@ -34,10 +34,9 @@ Audio::Sample Mixer::next_sample(u32 device_sample_rate)
             sum += sample.value();
     }
     sum *= SAMPLE_HEADROOM;
-    if (!m_muted)
-        sum *= static_cast<float>(m_main_volume);
-    else
-        sum *= 0.0f;
+    // The Audio applet's main volume/mute controls the PipeWire default sink
+    // (SystemMixer), so every application is scaled once by the system mixer.
+    // Applying it here as well would attenuate AudioServer's own clients twice.
     sum.clip();
     return sum;
 }

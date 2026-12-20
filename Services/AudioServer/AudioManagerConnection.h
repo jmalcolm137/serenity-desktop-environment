@@ -18,8 +18,9 @@
 namespace AudioServer {
 
 // The server end of the SerenityOS AudioServer *manager* protocol (the mixer
-// interface the Audio applet uses), backed by the shared Mixer. Each connected
-// manager client gets one; volume/mute changes are broadcast to all of them.
+// interface the Audio applet uses), backed by the system mixer (the default
+// PipeWire sink). Each connected manager client gets one; volume/mute changes
+// are broadcast to all of them.
 class AudioManagerConnection final
     : public IPC::Connection<AudioManagerServerEndpoint, AudioManagerClientEndpoint>
     , public AudioManagerServerStub
@@ -33,6 +34,9 @@ public:
     ~AudioManagerConnection() override;
 
     static void for_each(Function<void(AudioManagerConnection&)> callback);
+    // Poll the PipeWire system sink's state and notify manager clients when it
+    // changed outside AudioServer (e.g. wpctl or another desktop mixer).
+    static void sync_main_mix_from_system();
 
 private:
     explicit AudioManagerConnection(NonnullOwnPtr<Core::LocalSocket> socket)
