@@ -33,6 +33,7 @@ entry points used by `scripts/run-all-tests.sh`, CI and the docs; helpers live i
 |---|---|
 | `run-all-tests.sh` | Run the `fast`/`full`/`all` test tiers; supports `--only`, `--skip`, `--list`, `--jobs`. |
 | `run-*-test.sh` | Self-contained test entry points (fast by default; mark slow ones `# ci-tier: full`). |
+| `run-user-workflows.sh`, `run-user-workflows-test.sh`, `workflows/` | End-to-end user-perspective desktop workflows (startup, window management, terminal/editor/file manager, lock, notifications, appearance and portal flows), run in the full tier. |
 | `check-patches.sh` | Validate `patches/` metadata and README links (optional `--apply-check`). |
 | `check-format.sh` | Check changed C/C++ lines with `clang-format` (20+). |
 | `check-safecc.sh`, `check-unchecked-boundary.sh` | safecc development checks and the raw-C-header boundary gate. |
