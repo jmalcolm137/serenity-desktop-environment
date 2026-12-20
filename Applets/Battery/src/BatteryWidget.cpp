@@ -7,6 +7,7 @@
 #include "BatteryWidget.h"
 
 #include <AK/ByteString.h>
+#include <AK/StdLibExtras.h>
 #include <AK/StringBuilder.h>
 #include <LibGUI/Action.h>
 #include <LibGUI/Menu.h>
@@ -20,6 +21,14 @@
 // terminal nub, leaving room for an optional percentage label to the right.
 static constexpr int icon_cell_size = 16;
 static constexpr int percentage_text_x = 18;
+
+static constexpr int popup_width = 220;
+static constexpr int popup_padding = 10;
+static constexpr int popup_title_height = 18;
+static constexpr int popup_separator_gap = 8;
+static constexpr int brightness_slider_height = 20;
+static constexpr int brightness_section_height = 4 + 8 + 20 + brightness_slider_height;
+static constexpr int battery_row_height = 48;
 
 // Breeze-inspired charge colours, as KDE uses on its battery icon.
 static Gfx::Color charge_color(int percentage)
@@ -51,6 +60,19 @@ static void paint_plug(Gfx::Painter& painter, Gfx::Color color)
 BatteryDetailsWidget::BatteryDetailsWidget()
 {
     set_frame_style(Gfx::FrameStyle::Window);
+
+    m_brightness_slider = add<GUI::HorizontalSlider>();
+    m_brightness_slider->set_range(Hardware::BrightnessController::minimum_percentage, 100);
+    m_brightness_slider->set_step(5);
+    m_brightness_slider->set_page_step(10);
+    m_brightness_slider->set_jump_to_cursor(true);
+    m_brightness_slider->set_visible(false);
+    m_brightness_slider->on_change = [this](int value) {
+        m_brightness_percentage = value;
+        update();
+        if (on_brightness_change)
+            on_brightness_change(value);
+    };
 }
 
 void BatteryDetailsWidget::set_batteries(Vector<Battery::Status> batteries)
@@ -59,17 +81,45 @@ void BatteryDetailsWidget::set_batteries(Vector<Battery::Status> batteries)
     update();
 }
 
+void BatteryDetailsWidget::set_brightness(bool available, int percentage)
+{
+    m_brightness_available = available;
+    m_brightness_percentage = clamp(percentage, Hardware::BrightnessController::minimum_percentage, 100);
+    if (m_brightness_slider) {
+        m_brightness_slider->set_enabled(available);
+        m_brightness_slider->set_visible(available);
+        if (available) {
+            m_brightness_slider->set_value(m_brightness_percentage, GUI::AllowCallback::No);
+            m_brightness_slider->set_relative_rect(brightness_slider_rect());
+        }
+    }
+    update();
+}
+
 Gfx::IntSize BatteryDetailsWidget::preferred_size() const
 {
-    constexpr int width = 220;
-    constexpr int padding = 10;
-    constexpr int title_height = 18;
-    constexpr int separator_gap = 8;
-    constexpr int row_height = 44;
+    int height = popup_padding + popup_title_height + popup_separator_gap + popup_padding;
+    height += m_batteries.is_empty() ? 16 : static_cast<int>(m_batteries.size()) * battery_row_height;
+    if (m_brightness_available)
+        height += brightness_section_height;
+    return { popup_width, height };
+}
 
-    int height = padding + title_height + separator_gap + padding;
-    height += m_batteries.is_empty() ? title_height : static_cast<int>(m_batteries.size()) * row_height;
-    return { width, height };
+Gfx::IntRect BatteryDetailsWidget::brightness_slider_rect() const
+{
+    return {
+        popup_padding,
+        height() - popup_padding - brightness_slider_height,
+        max(1, width() - 2 * popup_padding),
+        brightness_slider_height,
+    };
+}
+
+void BatteryDetailsWidget::resize_event(GUI::ResizeEvent& event)
+{
+    GUI::Frame::resize_event(event);
+    if (m_brightness_slider)
+        m_brightness_slider->set_relative_rect(brightness_slider_rect());
 }
 
 void BatteryDetailsWidget::paint_event(GUI::PaintEvent& event)
@@ -82,47 +132,56 @@ void BatteryDetailsWidget::paint_event(GUI::PaintEvent& event)
     // has no corner radius), so fill the interior explicitly.
     painter.fill_rect(frame_inner_rect(), palette().window());
 
-    constexpr int padding = 10;
     auto text_color = palette().window_text();
     auto muted_color = palette().disabled_text_front();
     auto& font = Gfx::FontDatabase::default_font();
 
-    int y = padding;
-    painter.draw_text(Gfx::IntRect { padding, y, width() - 2 * padding, 16 }, "Battery"sv, font, Gfx::TextAlignment::CenterLeft, text_color);
-    y += 18;
-    painter.draw_line({ padding, y }, { width() - padding - 1, y }, palette().threed_shadow1());
-    y += 8;
+    int y = popup_padding;
+    painter.draw_text(Gfx::IntRect { popup_padding, y, width() - 2 * popup_padding, 16 }, "Battery"sv, font, Gfx::TextAlignment::CenterLeft, text_color);
+    y += popup_title_height;
+    painter.draw_line({ popup_padding, y }, { width() - popup_padding - 1, y }, palette().threed_shadow1());
+    y += popup_separator_gap;
 
     if (m_batteries.is_empty()) {
-        painter.draw_text(Gfx::IntRect { padding, y, width() - 2 * padding, 16 }, "Running on mains power"sv, font, Gfx::TextAlignment::CenterLeft, muted_color);
-        return;
+        painter.draw_text(Gfx::IntRect { popup_padding, y, width() - 2 * popup_padding, 16 }, "Running on mains power"sv, font, Gfx::TextAlignment::CenterLeft, muted_color);
+        y += 16;
+    } else {
+        for (auto const& battery : m_batteries) {
+            auto title = battery.model.is_empty()
+                ? battery.name
+                : ByteString::formatted("{} ({})", battery.name, battery.model);
+            painter.draw_text(Gfx::IntRect { popup_padding, y, width() - 2 * popup_padding, 16 }, title, font, Gfx::TextAlignment::CenterLeft, text_color);
+            y += 16;
+
+            Gfx::IntRect bar { popup_padding, y, width() - 2 * popup_padding, 8 };
+            painter.fill_rect(bar, palette().base());
+            int fill_width = (bar.width() * battery.percentage) / 100;
+            if (fill_width > 0)
+                painter.fill_rect({ bar.x(), bar.y(), fill_width, bar.height() }, charge_color(battery.percentage));
+            painter.draw_rect(bar, palette().threed_shadow1());
+            y += 12;
+
+            auto detail = ByteString::formatted("{}% \xE2\x80\x94 {}", battery.percentage, Battery::format_time_remaining(battery.state, battery.seconds_remaining));
+            painter.draw_text(Gfx::IntRect { popup_padding, y, width() - 2 * popup_padding, 16 }, detail, font, Gfx::TextAlignment::CenterLeft, text_color);
+            y += 20;
+        }
     }
 
-    for (auto const& battery : m_batteries) {
-        auto title = battery.model.is_empty()
-            ? battery.name
-            : ByteString::formatted("{} ({})", battery.name, battery.model);
-        painter.draw_text(Gfx::IntRect { padding, y, width() - 2 * padding, 16 }, title, font, Gfx::TextAlignment::CenterLeft, text_color);
-        y += 16;
-
-        Gfx::IntRect bar { padding, y, width() - 2 * padding, 8 };
-        painter.fill_rect(bar, palette().base());
-        int fill_width = (bar.width() * battery.percentage) / 100;
-        if (fill_width > 0)
-            painter.fill_rect({ bar.x(), bar.y(), fill_width, bar.height() }, charge_color(battery.percentage));
-        painter.draw_rect(bar, palette().threed_shadow1());
-        y += 12;
-
-        auto detail = ByteString::formatted("{}% \xE2\x80\x94 {}", battery.percentage, Battery::format_time_remaining(battery.state, battery.seconds_remaining));
-        painter.draw_text(Gfx::IntRect { padding, y, width() - 2 * padding, 16 }, detail, font, Gfx::TextAlignment::CenterLeft, text_color);
-        y += 20;
+    if (m_brightness_available) {
+        y += 4;
+        painter.draw_line({ popup_padding, y }, { width() - popup_padding - 1, y }, palette().threed_shadow1());
+        y += 8;
+        painter.draw_text(Gfx::IntRect { popup_padding, y, width() - 2 * popup_padding, 16 }, "Brightness"sv, font, Gfx::TextAlignment::CenterLeft, text_color);
+        auto percentage_text = ByteString::formatted("{}%", m_brightness_percentage);
+        painter.draw_text(Gfx::IntRect { popup_padding, y, width() - 2 * popup_padding, 16 }, percentage_text, font, Gfx::TextAlignment::CenterRight, muted_color);
     }
 }
 
 BatteryWidget::~BatteryWidget() = default;
 
-BatteryWidget::BatteryWidget(StringView power_supply_root)
+BatteryWidget::BatteryWidget(StringView power_supply_root, StringView backlight_root)
     : m_power_supply_root(power_supply_root)
+    , m_brightness(backlight_root)
 {
     refresh();
     start_timer(5000);
@@ -177,12 +236,44 @@ void BatteryWidget::refresh()
         dbgln("BatteryApplet: {}", state);
     }
 
-    if (m_details)
+    m_brightness.refresh();
+    log_brightness_if_changed();
+
+    if (m_details) {
         m_details->set_batteries(m_batteries);
+        m_details->set_brightness(m_brightness.has_backlight(), m_brightness.percentage());
+    }
     if (m_popup && m_popup->is_visible())
         reposition_popup();
 
     update();
+}
+
+void BatteryWidget::apply_brightness(int percentage)
+{
+    if (!m_brightness.set_percentage(percentage))
+        return;
+    log_brightness_if_changed();
+    if (m_details)
+        m_details->set_brightness(m_brightness.has_backlight(), m_brightness.percentage());
+}
+
+void BatteryWidget::log_brightness_if_changed()
+{
+    if (!m_brightness.has_backlight()) {
+        if (m_logged_brightness_device.has_value()) {
+            m_logged_brightness_device.clear();
+            m_logged_brightness_percentage.clear();
+            dbgln("BatteryApplet: no backlight");
+        }
+        return;
+    }
+    int const percentage = m_brightness.percentage();
+    if (m_logged_brightness_device == m_brightness.device_name() && m_logged_brightness_percentage == percentage)
+        return;
+    m_logged_brightness_device = m_brightness.device_name();
+    m_logged_brightness_percentage = percentage;
+    dbgln("BatteryApplet: backlight {} at {}%", m_brightness.device_name(), percentage);
 }
 
 void BatteryWidget::update_tooltip()
@@ -266,6 +357,9 @@ void BatteryWidget::set_popup_visible(bool visible)
         m_popup->set_window_type(GUI::WindowType::Popup);
         m_popup->set_resizable(false);
         m_details = m_popup->set_main_widget<BatteryDetailsWidget>();
+        m_details->on_brightness_change = [this](int percentage) {
+            apply_brightness(percentage);
+        };
     }
 
     if (!m_popup)
@@ -273,8 +367,11 @@ void BatteryWidget::set_popup_visible(bool visible)
 
     if (visible) {
         m_details->set_batteries(m_batteries);
+        m_details->set_brightness(m_brightness.has_backlight(), m_brightness.percentage());
         reposition_popup();
         m_popup->show();
+        auto rect = m_popup->rect();
+        dbgln("BatteryApplet: popup shown at {},{} ({}x{})", rect.x(), rect.y(), rect.width(), rect.height());
     } else {
         m_popup->hide();
     }

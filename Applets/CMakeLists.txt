@@ -148,6 +148,7 @@ target_link_libraries(sde-applet-host PRIVATE
     ${LAGOM_gfx} ${LAGOM_gui} ${LAGOM_ipc} ${LAGOM_threading} ${LAGOM_main}
     ${WINDOWSERVER}
     sde-xdg
+    sde-hardware
     ${DBUS_LIBRARIES})
 set_target_properties(sde-applet-host PROPERTIES
     BUILD_RPATH "${SERENITY_BUILD_DIR}/lib"

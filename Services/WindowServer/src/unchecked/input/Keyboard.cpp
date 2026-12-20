@@ -19,13 +19,16 @@
 #include "WindowSwitcher.h"
 #include "accessibility/A11yManager.h"
 
+#include <AK/StdLibExtras.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibHardware/Brightness.h>
 #include <LibXDG/BaseDirs.h>
 
 #include <ctime>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "unchecked/Wlroots.h"
@@ -81,6 +84,42 @@ static void report_global_shortcut(StringView session, StringView id)
     (void)::write(fd, message.characters(), message.length());
     ::close(fd);
     dbgln("WindowServer: global shortcut activated ('{}' {})", id, session);
+}
+
+static Hardware::BrightnessController& brightness_controller()
+{
+    static auto* controller = [] {
+        auto const* override_root = getenv("SDE_BACKLIGHT_ROOT");
+        if (override_root && *override_root)
+            return new Hardware::BrightnessController(StringView { override_root, strlen(override_root) });
+        return new Hardware::BrightnessController("/sys/class/backlight"sv);
+    }();
+    return *controller;
+}
+
+// Laptop brightness keys (KEY_BRIGHTNESSDOWN/KEY_BRIGHTNESSUP, which xkb maps to
+// XF86MonBrightnessDown/Up). These are hardware controls rather than ordinary
+// shortcuts, so they are handled even when a fullscreen client inhibits
+// compositor keybindings. The step matches the Battery applet's slider.
+static bool handle_brightness_key(xkb_keysym_t sym)
+{
+    constexpr int brightness_step_percentage = 5;
+    if (sym != XKB_KEY_XF86MonBrightnessDown && sym != XKB_KEY_XF86MonBrightnessUp)
+        return false;
+
+    auto& brightness = brightness_controller();
+    int const delta = sym == XKB_KEY_XF86MonBrightnessUp ? brightness_step_percentage : -brightness_step_percentage;
+    if (brightness.adjust_percentage(delta)) {
+        dbgln("WindowServer: brightness {}% ({})", brightness.percentage(),
+            brightness.device_name().is_empty() ? "no backlight"sv : StringView { brightness.device_name() });
+    } else if (!brightness.has_backlight()) {
+        static bool s_reported_missing = false;
+        if (!s_reported_missing) {
+            s_reported_missing = true;
+            dbgln("WindowServer: brightness key pressed but no backlight device was found");
+        }
+    }
+    return true;
 }
 
 static bool handle_keybinding(Server& server, xkb_keysym_t sym, uint32_t modifiers)
@@ -343,6 +382,10 @@ void keyboard_key(wl_listener* listener, void* data)
                 window_menu_handle_key(server, syms[i]);
         }
         return;
+    }
+    if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        for (int i = 0; i < syms_count; ++i)
+            handled |= handle_brightness_key(syms[i]);
     }
     bool inhibited = keyboard_shortcuts_inhibited(server, server.seat->keyboard_state.focused_surface);
     if (!inhibited && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {

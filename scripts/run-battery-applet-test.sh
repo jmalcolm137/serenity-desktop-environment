@@ -27,6 +27,14 @@ APPLET="$SDE_ROOT/build/BatteryApplet/BatteryApplet"
 RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/sde-battery.XXXXXX")"
 export SDE_STATE_DIR="$RUNTIME"
 chmod 700 "$RUNTIME"
+
+# A writable backlight fixture so the brightness slider and keyboard keys can be
+# checked headlessly (the real /sys/class/backlight needs logind).
+BACKLIGHT="$RUNTIME/backlight"
+mkdir -p "$BACKLIGHT/intel_backlight"
+echo raw > "$BACKLIGHT/intel_backlight/type"
+echo 1000 > "$BACKLIGHT/intel_backlight/max_brightness"
+echo 500 > "$BACKLIGHT/intel_backlight/brightness"
 trap 'for _ in $(seq 1 60); do kill -0 "${COMP_PID:-${CP:-}}" 2>/dev/null || break; sleep 0.05; done; rm -rf "$RUNTIME"; rm -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/sde-*-$$* "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/sde-*-$$*.lock 2>/dev/null || true' EXIT
 
 fail=0
@@ -59,7 +67,7 @@ run_case() {
         LIBWM_WM_PORTAL_PATH="$RUNTIME/wm" \
         SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$SERENITY/Base/res}" \
         LD_LIBRARY_PATH="$BUILD/lib" \
-        "$COMP" -n "$sock" -s "$APPLET --power-supply-root $fixture" > "$log" 2>&1 &
+        "$COMP" -n "$sock" -s "$APPLET --power-supply-root $fixture --backlight-root $BACKLIGHT" > "$log" 2>&1 &
     local comp_pid=$!
 
     for _ in $(seq 1 50); do
@@ -158,6 +166,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY \
     WLR_BACKENDS=headless \
     WLR_HEADLESS_OUTPUTS=1 \
     LIBWM_WM_PORTAL_PATH="$RUNTIME/wm" \
+    SDE_BACKLIGHT_ROOT="$BACKLIGHT" \
     SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$SERENITY/Base/res}" \
     LD_LIBRARY_PATH="$BUILD/lib" \
     "$COMP" -n "$DPMS_SOCK" > "$DPMS_LOG" 2>&1 &
@@ -172,7 +181,7 @@ env WAYLAND_DISPLAY="$DPMS_SOCK" \
     SERENITY_RES_ROOT="${SERENITY_RES_ROOT:-$SERENITY/Base/res}" \
     LD_LIBRARY_PATH="$BUILD/lib" \
     LIBWM_TRACE=1 \
-    "$APPLET" --power-supply-root "$FIXTURE" > "$DPMS_APPLET_LOG" 2>&1 &
+    "$APPLET" --power-supply-root "$FIXTURE" --backlight-root "$BACKLIGHT" > "$DPMS_APPLET_LOG" 2>&1 &
 dpms_applet_pid=$!
 sleep 2
 if kill -0 "$dpms_applet_pid" 2>/dev/null; then
@@ -185,15 +194,69 @@ env WAYLAND_DISPLAY="$DPMS_SOCK" "$SDE_DPMS" on >/dev/null 2>&1 || true
 sleep 2
 echo "=== BatteryApplet: starting while DPMS-off ==="
 check "BatteryApplet: 1 batteries, 42%, Charging" "$DPMS_APPLET_LOG"
+check "BatteryApplet: backlight intel_backlight at 50%" "$DPMS_APPLET_LOG"
 check "layer surface namespace='serenity-applet:Battery' layer=top" "$DPMS_LOG"
 check "layer configure 50x16" "$DPMS_APPLET_LOG"
 check_absent "unknown wl_surface" "$DPMS_APPLET_LOG"
 
-# Right-clicking the applet must open its context menu next to the applet in
-# the bottom-right applet area, not near (0, 0) at the top-left of the screen.
 VI="$("$SDE_ROOT/scripts/build-virtual-input.sh" 2>/dev/null | tail -1)"
 read -r BX BY <<< "$(sed -n "s/.*'Battery' [0-9]*x[0-9]*+\([0-9]*\),\([0-9]*\).*/\1 \2/p" "$DPMS_LOG" | tail -1)"
 if [[ -n "${BX:-}" && -n "${BY:-}" && -x "$VI" ]]; then
+    # The brightness keys are global hardware controls, independent of focus:
+    # KEY_BRIGHTNESSUP (evdev 225) -> 50% + 5% = 55%, then KEY_BRIGHTNESSDOWN
+    # (evdev 224) -> 50% again.
+    echo 500 > "$BACKLIGHT/intel_backlight/brightness"
+    env WAYLAND_DISPLAY="$DPMS_SOCK" "$VI" --extent 1280 720 \
+        --key 225 press --sleep 40 --key 225 release --linger 200 >/dev/null 2>&1 || true
+    sleep 0.3
+    if [[ "$(cat "$BACKLIGHT/intel_backlight/brightness")" == 550 ]]; then
+        echo "  ok: brightness-up key raises the backlight (50% -> 55%)"
+    else
+        echo "  FAIL: brightness-up key left backlight at $(cat "$BACKLIGHT/intel_backlight/brightness"), expected 550"
+        fail=1
+    fi
+    env WAYLAND_DISPLAY="$DPMS_SOCK" "$VI" --extent 1280 720 \
+        --key 224 press --sleep 40 --key 224 release --linger 200 >/dev/null 2>&1 || true
+    sleep 0.3
+    if [[ "$(cat "$BACKLIGHT/intel_backlight/brightness")" == 500 ]]; then
+        echo "  ok: brightness-down key lowers the backlight (55% -> 50%)"
+    else
+        echo "  FAIL: brightness-down key left backlight at $(cat "$BACKLIGHT/intel_backlight/brightness"), expected 500"
+        fail=1
+    fi
+
+    # Left-click the applet, click the brightness slider at 80% of its track,
+    # and check the backlight follows (50% -> 80% = raw 800 of 1000).
+    env WAYLAND_DISPLAY="$DPMS_SOCK" "$VI" --extent 1280 720 \
+        --move "$((BX + 8))" "$((BY + 8))" --sleep 100 \
+        --button 0x110 press --sleep 60 --button 0x110 release --linger 300 \
+        >/dev/null 2>&1 || true
+    sleep 0.5
+    read -r PX PY PW PH <<< "$(sed -n "s/.*popup shown at \([0-9-]*\),\([0-9-]*\) (\([0-9]*\)x\([0-9]*\)).*/\1 \2 \3 \4/p" "$DPMS_APPLET_LOG" | tail -1)"
+    if [[ -n "${PX:-}" && -n "${PY:-}" && -n "${PW:-}" && -n "${PH:-}" ]]; then
+        # Slider rect is (10, PH-30) size (PW-20, 20); its jump-to-cursor track
+        # maps local x = 10 + fraction * (PW-40) to min + (max-min)*fraction.
+        SX=$((PX + 10 + 10 + (PW - 40) * 80 / 100))
+        SY=$((PY + PH - 20))
+        echo 500 > "$BACKLIGHT/intel_backlight/brightness"
+        env WAYLAND_DISPLAY="$DPMS_SOCK" "$VI" --extent 1280 720 \
+            --move "$SX" "$SY" --sleep 100 --button 0x110 press --sleep 60 --button 0x110 release --linger 200 \
+            >/dev/null 2>&1 || true
+        sleep 0.4
+        slider_raw="$(cat "$BACKLIGHT/intel_backlight/brightness")"
+        if (( slider_raw >= 750 && slider_raw <= 850 )); then
+            echo "  ok: brightness slider changes the backlight (raw 500 -> $slider_raw at ~80%)"
+        else
+            echo "  FAIL: brightness slider left backlight at $slider_raw (popup $PX,$PY ${PW}x${PH}; clicked $SX,$SY)"
+            fail=1
+        fi
+    else
+        echo "  FAIL: could not find the Battery popup geometry in the applet log"
+        fail=1
+    fi
+
+    # Right-clicking the applet must open its context menu next to the applet in
+    # the bottom-right applet area, not near (0, 0) at the top-left of the screen.
     env WAYLAND_DISPLAY="$DPMS_SOCK" "$VI" --extent 1280 720 \
         --move "$((BX + 8))" "$((BY + 8))" --sleep 100 \
         --button 0x111 press --sleep 60 --button 0x111 release --linger 300 \

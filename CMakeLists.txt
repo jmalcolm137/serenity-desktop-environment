@@ -104,8 +104,9 @@ set(SDE_ROOT "${CMAKE_SOURCE_DIR}")
 # component's build output where it has always been (build/WindowServer/,
 # build/WifiApplet/, build/tools/, ...), whichever group its source sits in.
 
-# Shared SDE libraries (zero-GLib XDG parsers, etc.).
+# Shared SDE libraries (zero-GLib XDG parsers, host hardware controls, etc.).
 add_subdirectory(Libraries/LibXDG LibXDG)
+add_subdirectory(Libraries/LibHardware LibHardware)
 
 # The compositor.
 add_subdirectory(Services/WindowServer WindowServer)

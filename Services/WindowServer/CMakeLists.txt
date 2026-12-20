@@ -295,7 +295,8 @@ target_link_libraries(WindowServer PRIVATE
     ${LAGOM_url}
     ${LAGOM_threading}
     ${LAGOM_main}
-    sde-xdg)
+    sde-xdg
+    sde-hardware)
 
 # R5 InputCapture: link libeis when present (see src/InputCapture.cpp).
 if (LIBEIS_FOUND)

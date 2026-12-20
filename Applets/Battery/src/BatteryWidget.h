@@ -6,15 +6,19 @@
 
 #pragma once
 
+#include <AK/Function.h>
 #include <AK/Vector.h>
 #include <LibGUI/Frame.h>
+#include <LibGUI/HorizontalSlider.h>
 #include <LibGUI/Widget.h>
+#include <LibHardware/Brightness.h>
 
 #include "Battery.h"
 
 // The applet's detail popup: one row per battery with the charge level, state
-// and time remaining. It is custom-painted so the row layout can follow the
-// number of batteries without rebuilding a widget tree on every refresh.
+// and time remaining, plus the screen brightness slider when a backlight is
+// present. It is custom-painted so the row layout can follow the number of
+// batteries without rebuilding a widget tree on every refresh.
 class BatteryDetailsWidget final : public GUI::Frame {
     C_OBJECT(BatteryDetailsWidget);
 
@@ -22,14 +26,23 @@ public:
     virtual ~BatteryDetailsWidget() override = default;
 
     void set_batteries(Vector<Battery::Status> batteries);
+    void set_brightness(bool available, int percentage);
     Gfx::IntSize preferred_size() const;
+
+    Function<void(int)> on_brightness_change;
 
 private:
     BatteryDetailsWidget();
 
     virtual void paint_event(GUI::PaintEvent&) override;
+    virtual void resize_event(GUI::ResizeEvent&) override;
+
+    Gfx::IntRect brightness_slider_rect() const;
 
     Vector<Battery::Status> m_batteries;
+    RefPtr<GUI::HorizontalSlider> m_brightness_slider;
+    bool m_brightness_available { false };
+    int m_brightness_percentage { 100 };
 };
 
 // The compact (tray) representation, modeled on KDE's battery applet: a battery
@@ -46,7 +59,7 @@ public:
     void set_show_percentage(bool);
 
 private:
-    explicit BatteryWidget(StringView power_supply_root = "/sys/class/power_supply"sv);
+    explicit BatteryWidget(StringView power_supply_root = "/sys/class/power_supply"sv, StringView backlight_root = "/sys/class/backlight"sv);
 
     virtual void paint_event(GUI::PaintEvent&) override;
     virtual void mousedown_event(GUI::MouseEvent&) override;
@@ -58,10 +71,15 @@ private:
     void update_tooltip();
     void set_popup_visible(bool);
     void reposition_popup();
+    void apply_brightness(int percentage);
+    void log_brightness_if_changed();
 
     ByteString m_power_supply_root;
     Vector<Battery::Status> m_batteries;
     Battery::Summary m_summary;
+    Hardware::BrightnessController m_brightness;
+    Optional<ByteString> m_logged_brightness_device;
+    Optional<int> m_logged_brightness_percentage;
     bool m_show_percentage { true };
     RefPtr<GUI::Window> m_popup;
     RefPtr<BatteryDetailsWidget> m_details;

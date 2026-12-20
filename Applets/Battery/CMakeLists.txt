@@ -51,7 +51,8 @@ target_link_libraries(BatteryApplet PRIVATE
     ${LAGOM_ipc}
     ${LAGOM_threading}
     ${LAGOM_main}
-    ${WINDOWSERVER})
+    ${WINDOWSERVER}
+    sde-hardware)
 
 set_target_properties(BatteryApplet PROPERTIES
     BUILD_RPATH "${SERENITY_BUILD_DIR}/lib"
