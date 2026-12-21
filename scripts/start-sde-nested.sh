@@ -40,6 +40,10 @@ XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}" \
 export SERENITY_RES_ROOT="$SERENITY/Base/res"
 export LD_LIBRARY_PATH="$BUILD/lib"
 export LIBWM_APP_BIN_DIR="$BUILD/bin"
+# shellcheck source=scripts/sde-toolkit-env.sh
+. "$SDE_ROOT/scripts/sde-toolkit-env.sh"
+sde_export_toolkit_theme
+sde_export_toolkit_environment
 # R5 accessibility: make the accessibility bus visible to the session's clients
 # (inherited from the host when it already set one).
 # shellcheck source=scripts/sde-accessibility.sh

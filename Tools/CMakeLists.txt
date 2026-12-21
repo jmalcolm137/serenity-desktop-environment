@@ -165,6 +165,15 @@ sde_portal_tool(sde-settings-portal
     LAGOM ${PORTAL_LAGOM}
     LIBRARIES sde-xdg)
 
+# sde-theme-export: translate the active SDE theme/font/cursor state into the
+# native GTK 3/GTK 4/Qt 6/KDE configurations (docs/40-toolkit-theming.md).
+set(theme_export_lagom ${PORTAL_LAGOM})
+list(APPEND theme_export_lagom gfx)
+sde_portal_tool(sde-theme-export
+    SOURCES sde-theme-export/main.cpp
+    LAGOM ${theme_export_lagom}
+    LIBRARIES sde-xdg)
+
 # xdg-desktop-portal-serenity (R5): the backend for org.freedesktop.impl.portal.*
 # (Base/xdg-desktop-portal/). ScreenCast captures with ext-image-copy-capture-v1
 # and publishes a PipeWire stream; the main backend also decodes and encodes
@@ -277,4 +286,4 @@ add_custom_target(sde-tools DEPENDS
     sde-idle sde-dpms sde-screenshot native-app-test wayland-fuzz-test layer-fuzz-test data-device-fuzz-test
     ext-workspace-test output-management-test capture-probe screencast-consumer
     virtual-input-test sde-settings-portal xdg-desktop-portal-serenity sde-notifications sde-lock sde-polkit-agent
-    sde-autostart sde-open sde-trash)
+    sde-autostart sde-open sde-trash sde-theme-export)

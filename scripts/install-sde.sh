@@ -95,7 +95,7 @@ install_if_executable "$SDE_ROOT/build/AuthDialog/sde-auth-dialog"
 for applet in "$SDE_ROOT"/build/Applets/*; do
     [[ -f "$applet" && -x "$applet" ]] && install_if_executable "$applet"
 done
-for tool in sde-idle sde-dpms sde-settings-portal xdg-desktop-portal-serenity sde-notifications sde-lock sde-polkit-agent sde-autostart sde-open sde-trash; do
+for tool in sde-idle sde-dpms sde-settings-portal sde-theme-export xdg-desktop-portal-serenity sde-notifications sde-lock sde-polkit-agent sde-autostart sde-open sde-trash; do
     install_if_executable "$SDE_ROOT/build/tools/$tool"
 done
 # The portal's LibGUI dialogs are spawned by the backend through the app bin dir.
@@ -202,7 +202,7 @@ fi
 for script in \
     start-sde-session.sh sde-session.sh sde-shell.sh sde-service-supervisor.sh \
     sde-applets.sh sde-supervise-applet.sh sde-power.sh sde-seat.sh sde-sleep.sh sde-accessibility.sh \
-    sde-user-dirs.sh generate-desktop-entries.sh \
+    sde-toolkit-env.sh sde-user-dirs.sh generate-desktop-entries.sh \
     seed-serenity-home.sh; do
     install -m 0755 "$SDE_ROOT/scripts/$script" "$SCRIPTS/$script"
 done
@@ -276,6 +276,7 @@ export SDE_LAUNCH_SERVER_BIN="$prefix/bin/LaunchServer"
 export SDE_IMAGE_DECODER_BIN="$prefix/bin/ImageDecoder"
 export SDE_PORTAL_BACKEND_BIN="$prefix/bin/xdg-desktop-portal-serenity"
 export SDE_SETTINGS_PORTAL_BIN="$prefix/bin/sde-settings-portal"
+export SDE_THEME_EXPORT_BIN="$prefix/bin/sde-theme-export"
 export SDE_NOTIFICATIONS_BIN="$prefix/bin/sde-notifications"
 export SDE_BATTERY_APPLET="$prefix/bin/BatteryApplet"
 export SDE_WIFI_APPLET="$prefix/bin/WifiApplet"

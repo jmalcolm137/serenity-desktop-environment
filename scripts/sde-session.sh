@@ -74,6 +74,7 @@ if [[ -z "${SDE_STATE_DIR:-}" && -z "${XDG_CONFIG_HOME:-}" && -z "${HOME:-}" ]];
 fi
 SDE_STATE_DIR="$(sde_paths_state_dir)"
 export SDE_STATE_DIR
+THEME_EXPORT_PID=""
 cleanup_session_runtime() {
     [[ -n "$FALLBACK_RUNTIME" ]] && rm -rf "$FALLBACK_RUNTIME"
     [[ -n "$FALLBACK_STATE" ]] && rm -rf "$FALLBACK_STATE"
@@ -322,7 +323,14 @@ stop_systemd_session() {
     command -v systemctl >/dev/null 2>&1 || return 0
     systemctl --user stop sde-session.target >/dev/null 2>&1 || true
 }
-trap 'stop_systemd_session; rm -f "$SDE_SESSION_PID_FILE"; cleanup_session_runtime' EXIT
+trap 'stop_systemd_session; [ -n "${THEME_EXPORT_PID:-}" ] && kill -TERM "$THEME_EXPORT_PID" 2>/dev/null || true; rm -f "$SDE_SESSION_PID_FILE"; cleanup_session_runtime' EXIT
+
+# Export the active SDE theme to the host toolkits and make the selectors part
+# of the session environment (the shell and every app inherit them).
+# shellcheck source=scripts/sde-toolkit-env.sh
+. "$SDE_ROOT/scripts/sde-toolkit-env.sh"
+sde_export_toolkit_theme
+sde_export_toolkit_environment
 
 # Best-effort: publish the session environment to the D-Bus activation
 # environment (and systemd --user when present) so activated services (portals,
@@ -330,6 +338,10 @@ trap 'stop_systemd_session; rm -f "$SDE_SESSION_PID_FILE"; cleanup_session_runti
 # helper is absent.
 push_dbus_activation_env() {
     local vars="XDG_SESSION_TYPE XDG_SESSION_CLASS XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP DESKTOP_SESSION WAYLAND_DISPLAY XDG_SEAT XDG_DATA_DIRS"
+    local _var
+    for _var in GTK_THEME QT_QPA_PLATFORMTHEME KDE_SESSION_VERSION QT_STYLE_OVERRIDE GSETTINGS_BACKEND FONTCONFIG_FILE; do
+        [ -n "${!_var:-}" ] && vars="$vars $_var"
+    done
     [ -n "${XDG_VTNR:-}" ] && vars="$vars XDG_VTNR"
     [ -n "${XDG_SESSION_ID:-}" ] && vars="$vars XDG_SESSION_ID"
     # D-Bus-activated SDE services (the notification daemon) must find the
@@ -628,6 +640,16 @@ export LIBWM_APP_BIN_DIR="$APP_BIN"
 # session app directory and the libexec helpers have to be on PATH too.
 export PATH="$APP_BIN:${SDE_SERVICE_BIN_DIR:-$SDE_ROOT/libexec}:${BUILD:-$SDE_ROOT/bin}${PATH:+:$PATH}"
 echo "SDE session: session app directory $APP_BIN"
+
+# Keep the toolkit theming live while the session is running (theme, font and
+# cursor broker changes regenerate the GTK/Qt/KDE configurations; running Qt
+# apps also receive the refresh signal).
+if [[ "${SDE_SESSION_THEME_EXPORT:-1}" == "1" ]]; then
+    if THEME_EXPORT_BIN="$(sde_toolkit_theme_export_bin 2>/dev/null)"; then
+        "$THEME_EXPORT_BIN" --watch --quiet >/dev/null 2>&1 &
+        THEME_EXPORT_PID=$!
+    fi
+fi
 
 restarts=0
 restart_requested=0

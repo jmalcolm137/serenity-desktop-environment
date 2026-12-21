@@ -197,6 +197,14 @@ export SDE_WALLPAPER="${SDE_WALLPAPER:-blue-grid.png}"
 export SDE_WALLPAPER_MODE="${SDE_WALLPAPER_MODE:-fill}"
 export LD_LIBRARY_PATH="$BUILD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
+# Export the current SDE theme/fonts/cursor to the host toolkits before any
+# session service (LaunchServer) captures the environment, and select the
+# native toolkit integrations for everything launched in this session.
+# shellcheck source=scripts/sde-toolkit-env.sh
+. "$SDE_ROOT/scripts/sde-toolkit-env.sh"
+sde_export_toolkit_theme
+sde_export_toolkit_environment
+
 # The framework and the SDE binaries are built explicitly (scripts/build-*.sh /
 # scripts/build-target.sh); the session entry never compiles code at login.
 

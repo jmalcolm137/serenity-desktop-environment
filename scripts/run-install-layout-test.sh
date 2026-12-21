@@ -71,10 +71,12 @@ check "the compositor is installed" "[[ -x '$PREFIX/bin/WindowServer' ]]"
 check "the Taskbar is installed" "[[ -x '$PREFIX/bin/Taskbar' ]]"
 check "LaunchServer is installed" "[[ -x '$PREFIX/bin/LaunchServer' ]]"
 check "sde-idle is installed" "[[ -x '$PREFIX/bin/sde-idle' ]]"
+check "sde-theme-export is installed" "[[ -x '$PREFIX/bin/sde-theme-export' ]]"
 check "framework libraries are installed" "[[ -n \"\$(find '$PREFIX/lib' -maxdepth 1 -name 'liblagom-*.so*' -print -quit)\" ]]"
 check "resources are installed" "[[ -d '$PREFIX/share/res/themes' && -d '$PREFIX/share/res/fonts' ]]"
 check "Serenity manual pages are installed" "[[ -f '$ROOT/usr/share/man/man1/Applications/Terminal.md' && -f '$ROOT/usr/share/man/man6/Hearts.md' ]]"
 check "the runtime scripts are installed" "[[ -x '$PREFIX/share/sde/scripts/start-sde-session.sh' ]]"
+check "the toolkit theme environment script is installed" "[[ -x '$PREFIX/share/sde/scripts/sde-toolkit-env.sh' ]]"
 check "the applet supervisor is installed" "[[ -x '$PREFIX/share/sde/scripts/sde-supervise-applet.sh' ]]"
 check "the polkit agent is installed" "[[ -x '$PREFIX/bin/sde-polkit-agent' && -x '$PREFIX/bin/sde-auth-dialog' ]]"
 for applet in WorkspacePicker ResourceGraph Network ClipboardHistory Audio Keymap BatteryApplet WifiApplet; do
@@ -145,6 +147,10 @@ check "the installed Taskbar mapped" \
     "grep -qF \"layer surface namespace='serenity-taskbar'\" '$SESSION_LOG' 2>/dev/null"
 check "the installed LaunchServer started on the private session" \
     "grep -qF \"SDE LaunchServer: listening on '$RUNTIME/session/portal/launch'\" '$SESSION_LOG' 2>/dev/null"
+check "the installed session exported the SDE toolkit theme" \
+    "grep -qF 'gtk-theme-name=SDE' '$RUNTIME/home/.config/gtk-3.0/settings.ini' 2>/dev/null"
+check "the installed session selected the KDE platform theme" \
+    "grep -qF 'ColorScheme=SDE' '$RUNTIME/home/.config/kdeglobals' 2>/dev/null"
 
 # Regression: a missing sde-supervise-applet.sh used to leave every applet as a
 # zombie, with no visible error on the panel. The supervisor logs one line per

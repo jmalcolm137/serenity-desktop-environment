@@ -50,6 +50,7 @@ EOF
 
 echo "== (A) session environment is set =="
 env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
+    -u GTK_THEME -u QT_QPA_PLATFORMTHEME -u KDE_SESSION_VERSION -u QT_STYLE_OVERRIDE -u GSETTINGS_BACKEND -u FONTCONFIG_FILE \
     ENV_OUT="$RUNTIME/env.txt" \
     SDE_SESSION_COMPOSITOR="$RUNTIME/compositor" \
     SDE_SESSION_AUTOSTART=1 \
@@ -77,6 +78,12 @@ fi
 # The session (apps/autostart) targets the session socket.
 check "WAYLAND_DISPLAY=sde" "$RUNTIME/session-env.txt"
 check "XDG_CURRENT_DESKTOP=SDE" "$RUNTIME/session-env.txt"
+# Host toolkits follow the SDE theme/font/cursor export.
+check "GTK_THEME=SDE" "$RUNTIME/session-env.txt"
+check "QT_QPA_PLATFORMTHEME=kde" "$RUNTIME/session-env.txt"
+check "KDE_SESSION_VERSION=6" "$RUNTIME/session-env.txt"
+check "QT_STYLE_OVERRIDE=Fusion" "$RUNTIME/session-env.txt"
+check "GSETTINGS_BACKEND=keyfile" "$RUNTIME/session-env.txt"
 
 if [ -e "$RUNTIME/session.pid" ]; then
     echo "  FAIL: pid file not cleaned up"
@@ -92,6 +99,7 @@ echo "$@" > "$DBUS_LOG_1"
 EOF
 chmod +x "$RUNTIME/dbus-env"
 env -u WAYLAND_DISPLAY \
+    -u GTK_THEME -u QT_QPA_PLATFORMTHEME -u KDE_SESSION_VERSION -u QT_STYLE_OVERRIDE -u GSETTINGS_BACKEND -u FONTCONFIG_FILE \
     ENV_OUT="$RUNTIME/env2.txt" \
     SDE_SESSION_COMPOSITOR="$RUNTIME/compositor" \
     SDE_SESSION_AUTOSTART=0 \
@@ -102,6 +110,9 @@ env -u WAYLAND_DISPLAY \
     "$SDE" > "$RUNTIME/session2.log" 2>&1 || true
 check "XDG_SESSION_TYPE" "$RUNTIME/dbus.log"
 check "WAYLAND_DISPLAY" "$RUNTIME/dbus.log"
+check "GTK_THEME" "$RUNTIME/dbus.log"
+check "QT_QPA_PLATFORMTHEME" "$RUNTIME/dbus.log"
+check "GSETTINGS_BACKEND" "$RUNTIME/dbus.log"
 
 echo "== (C) missing D-Bus helper does not fail the session =="
 if grep -qF "SDE session: starting compositor" "$RUNTIME/session2.log"; then
