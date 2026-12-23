@@ -6,7 +6,7 @@
         "legacy": "arch"
     },
     "revisions": {
-        "serenity_desktop_environment": "9c4d9e6a27e0afde21ac162d9ad25c80b0b0c3d9",
+        "serenity_desktop_environment": "9ad2a60bd07054acd274148dbb61398501d45bd2",
         "libgui_wayland": "cf32b35f5e98a32f64e9f2b2f52021885700c1c9",
         "serenity": "38aac4d0d986a9cf94f43515545388c969fa57a5",
         "serenity_upstream_base": "55f18fb598df277234fb96864ce47b92171f124a"
@@ -21,7 +21,8 @@
             "split_packages": [
                 "serenity-desktop",
                 "serenity-apps",
-                "serenity-toolkit-theme"
+                "serenity-toolkit-theme",
+                "serenity-toolkit-theme-kde"
             ]
         },
         "arch_legacy": {
