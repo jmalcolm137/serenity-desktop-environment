@@ -450,9 +450,19 @@ ByteString portable_family(ByteString const& family, bool fixed_width)
     return family;
 }
 
+// SerenityOS specifies font sizes at 72 DPI (1 pt == 1 px, so Katica 10 is
+// 10 px tall). GTK (Pango) and Qt on Wayland render at 96 DPI (1 pt == 1.33 px),
+// so passing Serenity's raw point size makes host-toolkit fonts ~33% too large.
+int toolkit_font_size(int serenity_size)
+{
+    int scaled = static_cast<int>((serenity_size * 72 + 48) / 96);
+    return max(6, scaled);
+}
+
 FontSpec resolve_portable_font(FontSpec spec, bool fixed_width)
 {
     spec.family = portable_family(spec.family, fixed_width);
+    spec.size = toolkit_font_size(spec.size);
     return spec;
 }
 
@@ -757,6 +767,14 @@ window, .background, dialog, messagedialog, window.dialog {
   background-color: @theme_bg_color;
   color: @theme_fg_color;
 }
+window.csd, window.solid-csd, decoration {
+  border-radius: @THEME_RADIUS@px;
+  border: 1px solid @theme_shadow_color;
+  box-shadow: inset 1px 1px @theme_highlight_color, inset -1px -1px @theme_border_color;
+}
+window.csd:backdrop, window.solid-csd:backdrop, decoration:backdrop {
+  box-shadow: inset 1px 1px @theme_border_color, inset -1px -1px @theme_shadow_color;
+}
 .view, viewport, iconview, list, listbox, gridview, textview text, columnview {
   background-color: @theme_base_color;
   color: @theme_text_color;
@@ -797,53 +815,70 @@ button.flat, .flat {
   border-color: transparent;
   box-shadow: none;
 }
-headerbar, .titlebar, headerbar:backdrop, .titlebar:backdrop {
-  background-image: linear-gradient(to bottom, @theme_title_gradient_start, @theme_title_gradient_end);
+headerbar, .titlebar, headerbar.titlebar, headerbar.default-decoration, .titlebar:not(headerbar) {
+  background-image: linear-gradient(to right, @theme_title_gradient_start, @theme_title_gradient_end);
   background-color: @theme_title_gradient_start;
   color: @theme_title_fg_color;
   border: none;
   border-bottom: 1px solid @theme_shadow_color;
-  border-radius: 0;
+  border-radius: @THEME_RADIUS@px @THEME_RADIUS@px 0 0;
   box-shadow: none;
-  min-height: 19px;
-  padding: 2px 6px;
+  min-height: 22px;
+  padding: 2px 4px;
+  margin: 0;
   text-shadow: 1px 1px @theme_title_shadow_color;
 }
-headerbar:backdrop, .titlebar:backdrop {
-  background-image: linear-gradient(to bottom, @theme_inactive_title_gradient_start, @theme_inactive_title_gradient_end);
+headerbar:backdrop, .titlebar:backdrop, headerbar.titlebar:backdrop, headerbar.default-decoration:backdrop, .titlebar:not(headerbar):backdrop {
+  background-image: linear-gradient(to right, @theme_inactive_title_gradient_start, @theme_inactive_title_gradient_end);
   background-color: @theme_inactive_title_gradient_start;
   color: @theme_inactive_title_fg_color;
   text-shadow: 1px 1px @theme_inactive_title_shadow_color;
 }
-headerbar .title, headerbar label, .titlebar .title, .titlebar label {
+headerbar .title, .titlebar .title {
   color: @theme_title_fg_color;
   text-shadow: 1px 1px @theme_title_shadow_color;
   font-family: "@FONT_TITLE_FAMILY@";
   font-size: @FONT_TITLE_SIZE@pt;
   font-weight: @FONT_TITLE_WEIGHT@;
+  padding: 0 4px;
 }
-headerbar:backdrop label, .titlebar:backdrop label {
+headerbar:backdrop .title, .titlebar:backdrop .title {
   color: @theme_inactive_title_fg_color;
   text-shadow: 1px 1px @theme_inactive_title_shadow_color;
 }
 headerbar button, .titlebar button {
-  background-color: transparent;
+  background-color: @theme_button_bg_color;
   background-image: none;
-  color: @theme_title_fg_color;
+  color: @theme_button_fg_color;
   border: 1px solid @theme_shadow_color;
-  border-radius: 0;
-  box-shadow: inset 1px 1px @theme_highlight_color;
-  min-width: 15px;
-  min-height: 15px;
-  padding: 2px;
+  border-radius: @THEME_RADIUS@px;
+  box-shadow: inset 1px 1px @theme_highlight_color, inset -1px -1px @theme_border_color;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 1px 6px;
+  margin: 1px;
   text-shadow: none;
   -gtk-icon-shadow: none;
 }
-headerbar button:hover, .titlebar button:hover {
+headerbar button.titlebutton, .titlebar button.titlebutton, headerbar.default-decoration button.titlebutton, windowcontrols button {
+  background-color: @theme_button_bg_color;
+  background-image: none;
+  color: @theme_button_fg_color;
+  border: 1px solid @theme_shadow_color;
+  border-radius: 0;
+  box-shadow: inset 1px 1px @theme_highlight_color, inset -1px -1px @theme_border_color;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0;
+  margin: 1px;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+headerbar button:hover, .titlebar button:hover, headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover, windowcontrols button:hover {
   background-color: @theme_hover_color;
   color: @theme_button_fg_color;
 }
-headerbar button:active, headerbar button:checked, .titlebar button:active {
+headerbar button:active, headerbar button:checked, .titlebar button:active, headerbar button.titlebutton:active, .titlebar button.titlebutton:active, windowcontrols button:active {
   background-color: @theme_selected_bg_color;
   color: @theme_selected_fg_color;
   box-shadow: inset 1px 1px @theme_shadow_color;
@@ -1262,9 +1297,12 @@ ErrorOr<bool> write_kde_files(Appearance const& appearance)
     auto append = [&](StringView section, StringView key, ByteString value) {
         globals.append({ section.to_byte_string(), key.to_byte_string(), move(value) });
     };
+    FontSpec smallest_font = appearance.default_font;
+    smallest_font.size = max(6, smallest_font.size - 1);
     append("General"sv, "ColorScheme"sv, "SDE"sv);
     append("General"sv, "font"sv, kde_font_string(appearance.default_font, false));
     append("General"sv, "fixed"sv, kde_font_string(appearance.fixed_font, true));
+    append("General"sv, "smallestReadableFont"sv, kde_font_string(smallest_font, false));
     append("General"sv, "menuFont"sv, kde_font_string(appearance.default_font, false));
     append("General"sv, "toolBarFont"sv, kde_font_string(appearance.default_font, false));
     append("General"sv, "widgetStyle"sv, "Fusion"sv);
@@ -1274,6 +1312,7 @@ ErrorOr<bool> write_kde_files(Appearance const& appearance)
     append("Icons"sv, "Theme"sv, appearance.icon_theme);
     append("Mouse"sv, "cursorTheme"sv, appearance.cursor_theme);
     append("Mouse"sv, "cursorSize"sv, ByteString::number(appearance.cursor_size));
+    append("WM"sv, "activeFont"sv, kde_font_string(appearance.title_font, false));
     append("WM"sv, "activeBackground"sv, kde_color(theme.title_bg));
     append("WM"sv, "activeForeground"sv, kde_color(theme.title_fg));
     append("WM"sv, "activeBlend"sv, kde_color(theme.title_blend));
@@ -1388,8 +1427,14 @@ ErrorOr<bool> write_toolkit_theme(Appearance const& appearance)
         { "Settings"sv, "gtk-cursor-theme-name"sv, appearance.cursor_theme },
         { "Settings"sv, "gtk-cursor-theme-size"sv, ByteString::number(appearance.cursor_size) },
     };
-    changed |= TRY(update_ini_file(ByteString::formatted("{}/gtk-3.0/settings.ini", XDG::config_home()), gtk_settings));
-    changed |= TRY(update_ini_file(ByteString::formatted("{}/gtk-4.0/settings.ini", XDG::config_home()), gtk_settings));
+    auto update_gtk_settings = [&](ByteString const& path) -> ErrorOr<bool> {
+        Vector<IniUpdate> settings = gtk_settings;
+        if (!config_value_in_file(path, "Settings"sv, "gtk-decoration-layout"sv).has_value())
+            settings.append({ "Settings"sv, "gtk-decoration-layout"sv, "menu:minimize,maximize,close"sv });
+        return update_ini_file(path, settings);
+    };
+    changed |= TRY(update_gtk_settings(ByteString::formatted("{}/gtk-3.0/settings.ini", XDG::config_home())));
+    changed |= TRY(update_gtk_settings(ByteString::formatted("{}/gtk-4.0/settings.ini", XDG::config_home())));
 
     changed |= TRY(write_kde_files(appearance));
 
@@ -1407,6 +1452,7 @@ ErrorOr<bool> write_toolkit_theme(Appearance const& appearance)
         { "org/gnome/desktop/interface"sv, "cursor-theme"sv, gvariant_string(appearance.cursor_theme) },
         { "org/gnome/desktop/interface"sv, "cursor-size"sv, ByteString::number(appearance.cursor_size) },
         { "org/gnome/desktop/interface"sv, "color-scheme"sv, gvariant_string(appearance.is_dark ? "prefer-dark"sv : "default"sv) },
+        { "org/gnome/desktop/wm/preferences"sv, "button-layout"sv, gvariant_string("menu:minimize,maximize,close"sv) },
     };
     changed |= TRY(update_ini_file(ByteString::formatted("{}/glib-2.0/settings/keyfile", XDG::config_home()), gsettings));
 

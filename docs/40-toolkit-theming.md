@@ -143,12 +143,16 @@ exporter maps them to the SDE's bundled scalable faces:
 | Csilla, LucidityMono, SatoriMono | `Liberation Mono` |
 | CJKBiáng | `SerenitySans` |
 
-Any system family chosen in Display Settings passes through unchanged. The
-exporter writes `$XDG_CONFIG_HOME/sde/fonts.conf` including
-`/etc/fonts/fonts.conf` plus `$SERENITY_RES_ROOT/fonts`, and the session exports
-`FONTCONFIG_FILE` (unless the user already set one), so `SerenitySans` and the
-bundled Liberation faces resolve in fontconfig, Pango and Qt. The original
-requested family is recorded in `toolkit-theme.ini` for diagnostics.
+Any system family chosen in Display Settings passes through unchanged. Because
+SerenityOS specifies font sizes at 72 DPI (1 pt == 1 px) while Pango and Qt on
+Wayland render at 96 DPI, `sde-theme-export` converts Serenity point sizes to
+96-DPI points (`round(size * 72 / 96)`, e.g. `10` → `8`, `12` → `9`) so GTK and
+Qt text matches native SDE proportions. The exporter writes
+`$XDG_CONFIG_HOME/sde/fonts.conf` including `/etc/fonts/fonts.conf` plus
+`$SERENITY_RES_ROOT/fonts`, and the session exports `FONTCONFIG_FILE` (unless
+the user already set one), so `SerenitySans` and the bundled Liberation faces
+resolve in fontconfig, Pango and Qt. The original requested family is recorded
+in `toolkit-theme.ini` for diagnostics.
 
 ## 5. Session integration and seams
 

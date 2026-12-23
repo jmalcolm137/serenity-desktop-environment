@@ -454,16 +454,17 @@ void toplevel_update_frame(Toplevel& toplevel)
 }
 
 // Decide and apply a toplevel's decoration mode. Wayland-first (P8): a client
-// that does not ask for server-side decorations draws its own (Firefox/GTK CSD),
-// so the compositor draws no frame; a client that requests server-side
-// decorations (the LibGUI/Serenity apps do) gets the compositor frame. `set_mode`
-// schedules a configure, so it only runs once the surface is initialized.
+// that does not bind xdg-decoration or explicitly requests CLIENT_SIDE draws
+// its own decorations (Firefox/GTK CSD), so the compositor draws no frame; a
+// client that requests SERVER_SIDE or leaves the choice to the compositor
+// (NONE, e.g. Qt 6 / KDE apps) gets the compositor frame. `set_mode` schedules
+// a configure, so it only runs once the surface is initialized.
 void apply_toplevel_decoration(Toplevel& toplevel)
 {
     if (!toplevel.decoration || !toplevel.xdg_toplevel->base->initialized)
         return;
 
-    bool client_side = toplevel.decoration->requested_mode != WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+    bool client_side = toplevel.decoration->requested_mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
     // set_mode() schedules a configure, so only send it when we have not yet, or
     // when the client changed its mind — never on every commit (that would
     // configure-storm the client, which then repaints forever).
