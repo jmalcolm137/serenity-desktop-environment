@@ -488,6 +488,31 @@ ByteString resolve_icon_theme()
     return "hicolor"sv;
 }
 
+ByteString resolve_kde_icon_theme(bool is_dark, ByteString const& fallback)
+{
+    if (auto const* override_name = getenv("SDE_ICON_THEME"); override_name && *override_name)
+        return ByteString { override_name };
+    if (is_dark && icon_theme_available("breeze-dark"sv))
+        return "breeze-dark"sv;
+    if (icon_theme_available("breeze"sv))
+        return "breeze"sv;
+    return fallback;
+}
+
+ByteString strip_kde_gtk_modules(ByteString const& existing)
+{
+    StringBuilder filtered;
+    for (auto module : StringView { existing }.split_view(':')) {
+        auto trimmed = module.trim_whitespace();
+        if (trimmed.is_empty() || trimmed == "window-decorations-gtk-module"sv || trimmed == "colorreload-gtk-module"sv)
+            continue;
+        if (!filtered.is_empty())
+            filtered.append(':');
+        filtered.append(trimmed);
+    }
+    return filtered.to_byte_string();
+}
+
 ErrorOr<Appearance> resolve_appearance()
 {
     ByteString theme_name;
@@ -1309,7 +1334,7 @@ ErrorOr<bool> write_kde_files(Appearance const& appearance)
     append("KDE"sv, "widgetStyle"sv, "Fusion"sv);
     append("KDE"sv, "SingleClick"sv, "false"sv);
     append("KDE"sv, "ShowIconsOnPushButtons"sv, "true"sv);
-    append("Icons"sv, "Theme"sv, appearance.icon_theme);
+    append("Icons"sv, "Theme"sv, resolve_kde_icon_theme(appearance.is_dark, appearance.icon_theme));
     append("Mouse"sv, "cursorTheme"sv, appearance.cursor_theme);
     append("Mouse"sv, "cursorSize"sv, ByteString::number(appearance.cursor_size));
     append("WM"sv, "activeFont"sv, kde_font_string(appearance.title_font, false));
@@ -1431,6 +1456,11 @@ ErrorOr<bool> write_toolkit_theme(Appearance const& appearance)
         Vector<IniUpdate> settings = gtk_settings;
         if (!config_value_in_file(path, "Settings"sv, "gtk-decoration-layout"sv).has_value())
             settings.append({ "Settings"sv, "gtk-decoration-layout"sv, "menu:minimize,maximize,close"sv });
+        if (auto modules = config_value_in_file(path, "Settings"sv, "gtk-modules"sv); modules.has_value()) {
+            auto cleaned = strip_kde_gtk_modules(modules.value());
+            if (cleaned != modules.value())
+                settings.append({ "Settings"sv, "gtk-modules"sv, move(cleaned) });
+        }
         return update_ini_file(path, settings);
     };
     changed |= TRY(update_gtk_settings(ByteString::formatted("{}/gtk-3.0/settings.ini", XDG::config_home())));

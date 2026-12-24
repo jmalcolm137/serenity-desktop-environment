@@ -64,21 +64,31 @@ diff --git a/Userland/Applications/Terminal/main.cpp b/Userland/Applications/Ter
  }
  
  static ErrorOr<void> run_command(StringView command, bool keep_open)
-@@ -150,8 +124,22 @@
+@@ -150,8 +124,29 @@
          arguments.append("-c"sv);
          arguments.append(command);
      }
 -    auto env = TRY(FixedArray<StringView>::create({ "TERM=xterm"sv, "COLORTERM=truecolor"sv, "PAGER=more"sv, "PATH="sv DEFAULT_PATH_SV }));
 -    TRY(Core::System::exec(shell, arguments, Core::System::SearchInPath::No, env.span()));
 +    // Serenity Desktop Environment host compat: the host shell needs the display,
-+    // runtime and library environment to launch GUI programs (Wayland/X11) and the
-+    // Serenity layout to run Serenity applications.
++    // runtime, library, XDG and toolkit theming environment to launch GUI
++    // programs (Wayland/X11, GTK, Qt/KDE) and Serenity applications.
 +    Vector<ByteString> host_environment;
 +    host_environment.append(ByteString::formatted("TERM={}", "xterm"sv));
 +    host_environment.append(ByteString::formatted("COLORTERM={}", "truecolor"sv));
 +    host_environment.append(ByteString::formatted("PAGER={}", "more"sv));
-+    host_environment.append(ByteString::formatted("PATH={}", DEFAULT_PATH_SV));
-+    for (auto const* name : { "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "LD_LIBRARY_PATH", "SERENITY_RES_ROOT", "HOME", "USER", "LOGNAME", "SHELL", "LANG" }) {
++    if (auto const* path = getenv("PATH"); path && *path)
++        host_environment.append(ByteString::formatted("PATH={}", path));
++    else
++        host_environment.append(ByteString::formatted("PATH={}", DEFAULT_PATH_SV));
++    for (auto const* name : {
++             "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE",
++             "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION",
++             "XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
++             "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "LD_LIBRARY_PATH", "SERENITY_RES_ROOT", "SDE_STATE_DIR",
++             "GTK_THEME", "GSETTINGS_BACKEND", "FONTCONFIG_FILE",
++             "QT_QPA_PLATFORM", "QT_QPA_PLATFORMTHEME", "KDE_SESSION_VERSION", "QT_STYLE_OVERRIDE",
++             "HOME", "USER", "LOGNAME", "SHELL", "LANG", "ENV" }) {
 +        if (auto const* value = getenv(name); value && *value)
 +            host_environment.append(ByteString::formatted("{}={}", name, value));
 +    }
