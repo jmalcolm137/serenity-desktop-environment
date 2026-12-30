@@ -26,8 +26,8 @@ makedepends=(
     libpulse zip unzip
 )
 source=(
-    "libgui-wayland::git+https://github.com/jmalcolm137/libgui-wayland.git#commit=cf32b35f5e98a32f64e9f2b2f52021885700c1c9"
-    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#commit=9c4d9e6a27e0afde21ac162d9ad25c80b0b0c3d9"
+    "libgui-wayland::git+https://github.com/jmalcolm137/libgui-wayland.git#commit=d2f6aa1ba3f2ed2a5a411a71f5ef51deb78dcb8f"
+    "serenity-desktop-environment::git+https://github.com/jmalcolm137/serenity-desktop-environment.git#commit=4c7ef8e08a5274dd75bb0c85058e655696c3f16c"
 )
 sha256sums=('SKIP' 'SKIP')
 
