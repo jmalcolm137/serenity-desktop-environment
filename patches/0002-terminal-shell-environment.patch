@@ -64,7 +64,7 @@ diff --git a/Userland/Applications/Terminal/main.cpp b/Userland/Applications/Ter
  }
  
  static ErrorOr<void> run_command(StringView command, bool keep_open)
-@@ -150,8 +124,29 @@
+@@ -150,8 +124,32 @@
          arguments.append("-c"sv);
          arguments.append(command);
      }

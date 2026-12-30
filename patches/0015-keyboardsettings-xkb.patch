@@ -1,26 +1,26 @@
-diff --git a/Userland/Applications/KeyboardSettings/CMakeLists.txt b/Userland/Applications/KeyboardSettings/CMakeLists.txt
-index e87afc77..8582711f 100644
---- a/Userland/Applications/KeyboardSettings/CMakeLists.txt
-+++ b/Userland/Applications/KeyboardSettings/CMakeLists.txt
-@@ -15,4 +15,4 @@ set(SOURCES
- )
- 
- serenity_app(KeyboardSettings ICON app-keyboard-settings)
--target_link_libraries(KeyboardSettings PRIVATE LibCore LibGfx LibGUI LibKeyboard LibConfig LibMain)
-+target_link_libraries(KeyboardSettings PRIVATE LibCore LibGfx LibGUI LibIPC LibKeyboard LibConfig LibMain)
 diff --git a/Userland/Applications/KeyboardSettings/KeyboardSettingsWidget.cpp b/Userland/Applications/KeyboardSettings/KeyboardSettingsWidget.cpp
-index 48636eb8..b6753c0e 100644
+index 1562873c00..0ec69e8e34 100644
 --- a/Userland/Applications/KeyboardSettings/KeyboardSettingsWidget.cpp
 +++ b/Userland/Applications/KeyboardSettings/KeyboardSettingsWidget.cpp
-@@ -16,6 +16,7 @@
- #include <LibFileSystem/FileSystem.h>
- #include <LibGUI/Application.h>
- #include <LibGUI/ComboBox.h>
-+#include <LibGUI/ConnectionToWindowServer.h>
- #include <LibGUI/Dialog.h>
- #include <LibGUI/ItemListModel.h>
- #include <LibGUI/Label.h>
-@@ -72,16 +73,11 @@ private:
+@@ -27,10 +27,16 @@
+ #include <LibGUI/Window.h>
+ #include <LibGfx/Font/FontDatabase.h>
+ #include <LibKeyboard/CharacterMap.h>
+-#include <WindowServer/WindowManager.h>
+ #include <spawn.h>
+ 
+ namespace KeyboardSettings {
++namespace {
++// The SDE port does not ship SerenityOS's WindowServer headers in the app
++// build; keep the same key repeat bounds WindowServer advertises upstream.
++constexpr int key_repeat_delay_min = 5;
++constexpr int key_repeat_delay_max = 5000;
++}
++
+ class KeymapSelectionDialog final : public GUI::Dialog {
+     C_OBJECT(KeymapSelectionDialog)
+ public:
+@@ -74,16 +80,11 @@ private:
  
          set_icon(parent_window->icon());
  
@@ -42,7 +42,7 @@ index 48636eb8..b6753c0e 100644
          }
  
          quick_sort(m_character_map_files);
-@@ -170,19 +166,14 @@ ErrorOr<NonnullRefPtr<KeyboardSettingsWidget>> KeyboardSettingsWidget::create()
+@@ -172,19 +173,14 @@ ErrorOr<NonnullRefPtr<KeyboardSettingsWidget>> KeyboardSettingsWidget::create()
  
  ErrorOr<void> KeyboardSettingsWidget::setup()
  {
@@ -70,7 +70,29 @@ index 48636eb8..b6753c0e 100644
  
      m_selected_keymaps_listview = find_descendant_of_type_named<GUI::ListView>("selected_keymaps");
      m_selected_keymaps_listview->horizontal_scrollbar().set_visible(false);
-@@ -318,25 +309,28 @@ void KeyboardSettingsWidget::apply_settings()
+@@ -291,8 +287,8 @@ ErrorOr<void> KeyboardSettingsWidget::setup()
+     bool is_key_repeat_enabled = GUI::ConnectionToWindowServer::the().is_key_repeat_enabled();
+ 
+     m_key_repeat_initial_delay_spinbox = find_descendant_of_type_named<GUI::SpinBox>("key_repeat_initial_delay_spinbox");
+-    m_key_repeat_initial_delay_spinbox->set_min(WindowServer::key_repeat_delay_min);
+-    m_key_repeat_initial_delay_spinbox->set_max(WindowServer::key_repeat_delay_max);
++    m_key_repeat_initial_delay_spinbox->set_min(key_repeat_delay_min);
++    m_key_repeat_initial_delay_spinbox->set_max(key_repeat_delay_max);
+     m_key_repeat_initial_delay_spinbox->set_value(GUI::ConnectionToWindowServer::the().get_key_repeat_initial_delay());
+     m_key_repeat_initial_delay_spinbox->set_enabled(is_key_repeat_enabled);
+     m_key_repeat_initial_delay_spinbox->on_change = [&](auto) {
+@@ -300,8 +296,8 @@ ErrorOr<void> KeyboardSettingsWidget::setup()
+     };
+ 
+     m_key_repeat_delay_spinbox = find_descendant_of_type_named<GUI::SpinBox>("key_repeat_delay_spinbox");
+-    m_key_repeat_delay_spinbox->set_min(WindowServer::key_repeat_delay_min);
+-    m_key_repeat_delay_spinbox->set_max(WindowServer::key_repeat_delay_max);
++    m_key_repeat_delay_spinbox->set_min(key_repeat_delay_min);
++    m_key_repeat_delay_spinbox->set_max(key_repeat_delay_max);
+     m_key_repeat_delay_spinbox->set_value(GUI::ConnectionToWindowServer::the().get_key_repeat_delay());
+     m_key_repeat_delay_spinbox->set_enabled(is_key_repeat_enabled);
+     m_key_repeat_delay_spinbox->on_change = [&](auto) {
+@@ -353,25 +349,28 @@ void KeyboardSettingsWidget::apply_settings()
  
  void KeyboardSettingsWidget::set_keymaps(Vector<ByteString> const& keymaps, ByteString const& active_keymap)
  {

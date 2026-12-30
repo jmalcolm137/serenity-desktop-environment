@@ -1059,9 +1059,10 @@ The corresponding upstream changes are the `libgui-wayland` patches
 - **TUI scrolling (opencode, vim, tmux).** Full-screen apps use the alternate
   screen (no scrollback by design) and enable mouse reporting so they scroll
   themselves; LibVT ignored `DECSET 1000/1002/1003/1006`, so they received no
-  wheel events. LibVT now implements mouse reporting and forwards SGR/legacy
-  events (libgui-wayland patch `0032`); covered by
-  `scripts/run-terminal-mouse-test.sh`.
+  wheel events. Upstream now parses the tracking modes and reports mouse
+  events; libgui-wayland patch `0032` completes the host port with SGR/UTF-8
+  encodings, focus events, screen-relative coordinates and exclusive TUI mouse
+  capture. Covered by `scripts/run-terminal-mouse-test.sh`.
 
 - **Calculator (and apps registering launch handlers) crashed at startup.** A
   *stale* `/tmp/session/<sid>/portal/launch` socket made the port "defer to the
