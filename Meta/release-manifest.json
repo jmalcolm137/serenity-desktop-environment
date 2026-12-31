@@ -6,7 +6,7 @@
         "legacy": "arch"
     },
     "revisions": {
-        "serenity_desktop_environment": "4c7ef8e08a5274dd75bb0c85058e655696c3f16c",
+        "serenity_desktop_environment": "cbfa247b195cbd26d13b210e70376d56dc195621",
         "libgui_wayland": "d2f6aa1ba3f2ed2a5a411a71f5ef51deb78dcb8f",
         "serenity": "5e7cba85884bcf4dde650a99672e121654b03dc2",
         "serenity_upstream_base": "7f38521a9c46432034971728377a2307ac89cd17"
