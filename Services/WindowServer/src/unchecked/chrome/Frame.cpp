@@ -494,6 +494,8 @@ bool handle_frame_press(Server& server, uint32_t button, uint32_t time)
         bool icon_click = button == BTN_LEFT && !toplevel->titlebar_icon_rect.is_empty() && toplevel->titlebar_icon_rect.contains(hit.local);
         if (button == BTN_RIGHT || icon_click) {
             focus_toplevel(server, toplevel);
+            server.frame_press.titlebar_toplevel = nullptr;
+            server.frame_press.titlebar_dragging = false;
             server.frame_press.double_click_pending = false;
             open_window_menu(server, *toplevel, Gfx::IntPoint { static_cast<int>(server.cursor->x), static_cast<int>(server.cursor->y) });
             return true;
@@ -506,6 +508,8 @@ bool handle_frame_press(Server& server, uint32_t button, uint32_t time)
             // action fires only if the cursor is still over it on mouse up.
             server.frame_press.toplevel = toplevel;
             server.frame_press.button_index = hit.button_index;
+            server.frame_press.titlebar_toplevel = nullptr;
+            server.frame_press.titlebar_dragging = false;
             server.frame_press.double_click_pending = false;
             toplevel->hovered_button = hit.button_index;
             toplevel->pressed_button = hit.button_index;
@@ -515,24 +519,32 @@ bool handle_frame_press(Server& server, uint32_t button, uint32_t time)
 
         if (hit.region == FrameRegion::Titlebar) {
             focus_toplevel(server, toplevel);
-            // Decide on release whether this is a double click; a first click
-            // still starts a move so single-click dragging feels immediate.
-            bool same_window = server.frame_press.last_titlebar_toplevel == toplevel;
+            // Do not start moving a window on press: a click only focuses it,
+            // and a maximized window must not restore until a drag crosses the
+            // threshold or a double-click toggles it on release.
+            bool same_window = server.frame_press.last_titlebar_toplevel == toplevel
+                && server.frame_press.last_x11_titlebar_toplevel == nullptr;
             double dx = server.cursor->x - server.frame_press.last_titlebar_x;
             double dy = server.cursor->y - server.frame_press.last_titlebar_y;
             server.frame_press.double_click_pending = same_window
                 && (time - server.frame_press.last_titlebar_time) < static_cast<uint32_t>(Config::input().mouse.double_click_speed)
                 && (dx * dx + dy * dy) <= (6 * 6);
             server.frame_press.last_titlebar_toplevel = toplevel;
+            server.frame_press.last_x11_titlebar_toplevel = nullptr;
             server.frame_press.last_titlebar_time = time;
             server.frame_press.last_titlebar_x = server.cursor->x;
             server.frame_press.last_titlebar_y = server.cursor->y;
-            toplevel_begin_interactive(*toplevel, CursorMode::Move, 0);
+            server.frame_press.titlebar_toplevel = toplevel;
+            server.frame_press.titlebar_press_x = server.cursor->x;
+            server.frame_press.titlebar_press_y = server.cursor->y;
+            server.frame_press.titlebar_dragging = false;
             return true;
         }
 
         if (hit.region == FrameRegion::Border) {
             focus_toplevel(server, toplevel);
+            server.frame_press.titlebar_toplevel = nullptr;
+            server.frame_press.titlebar_dragging = false;
             server.frame_press.double_click_pending = false;
             toplevel_begin_interactive(*toplevel, CursorMode::Resize, hit.edges);
             return true;
@@ -540,6 +552,27 @@ bool handle_frame_press(Server& server, uint32_t button, uint32_t time)
     }
 
     return false;
+}
+
+void update_titlebar_drag(Server& server)
+{
+    auto* toplevel = server.frame_press.titlebar_toplevel;
+    if (!toplevel || server.frame_press.titlebar_dragging)
+        return;
+
+    double const dx = server.cursor->x - server.frame_press.titlebar_press_x;
+    double const dy = server.cursor->y - server.frame_press.titlebar_press_y;
+    if ((dx * dx + dy * dy) < (titlebar_drag_threshold * titlebar_drag_threshold))
+        return;
+
+    server.frame_press.titlebar_dragging = true;
+    // A drag is not a click, so a subsequent press must not be treated as the
+    // second half of a double-click.
+    server.frame_press.double_click_pending = false;
+    server.frame_press.last_titlebar_toplevel = nullptr;
+    server.frame_press.last_x11_titlebar_toplevel = nullptr;
+    server.frame_press.last_titlebar_time = 0;
+    toplevel_begin_titlebar_move(*toplevel, server.frame_press.titlebar_press_x, server.frame_press.titlebar_press_y);
 }
 
 void handle_frame_release(Server& server, uint32_t)
@@ -563,10 +596,19 @@ void handle_frame_release(Server& server, uint32_t)
         return;
     }
 
-    if (server.frame_press.double_click_pending) {
-        if (auto* toplevel = moving_toplevel(server))
+    if (server.frame_press.titlebar_toplevel) {
+        auto* toplevel = server.frame_press.titlebar_toplevel;
+        bool const dragging = server.frame_press.titlebar_dragging;
+        bool const double_click = server.frame_press.double_click_pending;
+        server.frame_press.titlebar_toplevel = nullptr;
+        server.frame_press.titlebar_dragging = false;
+        server.frame_press.double_click_pending = false;
+        if (!dragging && double_click)
             toplevel_toggle_maximized(*toplevel);
     }
-    server.frame_press.double_click_pending = false;
+    // handle_x11_frame_release() runs after this and needs its own pending
+    // double-click state; it consumes and clears it there.
+    if (!server.frame_press.x11_titlebar_toplevel)
+        server.frame_press.double_click_pending = false;
     reset_cursor_mode(server);
 }

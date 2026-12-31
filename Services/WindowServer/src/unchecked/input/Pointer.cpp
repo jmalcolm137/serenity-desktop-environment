@@ -272,6 +272,12 @@ static void process_cursor_motion(Server& server, uint32_t time)
         return;
     }
 
+    // A titlebar press only becomes a move after the pointer crosses a small
+    // threshold; until then a click remains a focus-only action (and can be the
+    // first half of a double-click).
+    update_titlebar_drag(server);
+    update_x11_titlebar_drag(server);
+
     if (server.grab.mode == CursorMode::Move) {
         process_cursor_move(server);
         wlr_cursor_set_xcursor(server.cursor, server.cursor_manager, "grabbing");
@@ -698,8 +704,10 @@ static void cursor_button(wl_listener* listener, void* data)
                 server->grab.from_frame = true;
             return;
         }
-        if (handle_x11_frame_press(*server, event->button)) {
-            server->grab.from_frame = true;
+        if (handle_x11_frame_press(*server, event->button, event->time_msec)) {
+            // Opening the window menu is not an interactive frame grab.
+            if (!server->window_menu.open)
+                server->grab.from_frame = true;
             return;
         }
         // SerenityOS: Super+LMB moves and Super+RMB resizes, from anywhere.

@@ -311,6 +311,13 @@ static void toplevel_destroy(wl_listener* listener, void*)
             other->transient_parent = nullptr;
     }
     forget_grab_window(server, *toplevel);
+    if (server.frame_press.titlebar_toplevel == toplevel) {
+        server.frame_press.titlebar_toplevel = nullptr;
+        server.frame_press.titlebar_dragging = false;
+        server.frame_press.double_click_pending = false;
+    }
+    if (server.frame_press.last_titlebar_toplevel == toplevel)
+        server.frame_press.last_titlebar_toplevel = nullptr;
     wl_list_remove(&toplevel->map.link);
     wl_list_remove(&toplevel->unmap.link);
     wl_list_remove(&toplevel->commit.link);
@@ -363,24 +370,47 @@ static void toplevel_destroy(wl_listener* listener, void*)
     update_fullscreen_layering(server);
 }
 
+static void toplevel_restore_for_move(Toplevel& toplevel, double origin_x, double origin_y)
+{
+    if (!toplevel.maximized || toplevel.restore_size.is_empty())
+        return;
+
+    auto& server = *toplevel.server;
+    // Keep the pointer at the same fraction of the window in both axes. Use
+    // the press origin (not the current cursor, which may have moved past the
+    // drag threshold) to choose the restored window's location around it.
+    double const fraction_x = clamp((origin_x - toplevel.scene_tree->node.x) / max(1, toplevel.frame_size.width()), 0.0, 1.0);
+    double const fraction_y = clamp((origin_y - toplevel.scene_tree->node.y) / max(1, toplevel.frame_size.height()), 0.0, 1.0);
+    int const restored_frame_width = toplevel.restore_size.width() + toplevel.frame_left + toplevel.frame_right;
+    int const restored_frame_height = toplevel.restore_size.height() + toplevel.frame_top + toplevel.frame_bottom;
+    double const new_x = server.cursor->x - fraction_x * restored_frame_width;
+    double const new_y = server.cursor->y - fraction_y * restored_frame_height;
+    toplevel.maximized = false;
+    wlr_xdg_toplevel_set_maximized(toplevel.xdg_toplevel, false);
+    wlr_xdg_toplevel_set_size(toplevel.xdg_toplevel, toplevel.restore_size.width(), toplevel.restore_size.height());
+    if (toplevel.foreign_handle)
+        wlr_foreign_toplevel_handle_v1_set_maximized(toplevel.foreign_handle, false);
+    wlr_scene_node_set_position(&toplevel.scene_tree->node, new_x, new_y);
+    toplevel.restore_position = { static_cast<int>(new_x), static_cast<int>(new_y) };
+    toplevel_report_position(toplevel);
+    dbgln("WindowServer: restored '{}' for move at {},{} size {}x{}",
+        toplevel.xdg_toplevel->title ? toplevel.xdg_toplevel->title : "",
+        toplevel.restore_position.x(), toplevel.restore_position.y(),
+        toplevel.restore_size.width(), toplevel.restore_size.height());
+}
+
+void toplevel_begin_titlebar_move(Toplevel& toplevel, double origin_x, double origin_y)
+{
+    auto& server = *toplevel.server;
+    toplevel_restore_for_move(toplevel, origin_x, origin_y);
+    begin_grab(server, &toplevel, nullptr, CursorMode::Move, server.cursor->x - toplevel.scene_tree->node.x, server.cursor->y - toplevel.scene_tree->node.y);
+}
+
 void toplevel_begin_interactive(Toplevel& toplevel, CursorMode mode, uint32_t edges)
 {
     auto& server = *toplevel.server;
     if (mode == CursorMode::Move) {
-        // SerenityOS: dragging a maximized window restores its size, keeping the
-        // cursor at the same horizontal fraction of the window.
-        if (toplevel.maximized && !toplevel.restore_size.is_empty()) {
-            int spanned_width = max(1, toplevel.frame_size.width());
-            double fraction_x = clamp((server.cursor->x - toplevel.scene_tree->node.x) / spanned_width, 0.0, 1.0);
-            toplevel.maximized = false;
-            wlr_xdg_toplevel_set_maximized(toplevel.xdg_toplevel, false);
-            wlr_xdg_toplevel_set_size(toplevel.xdg_toplevel, toplevel.restore_size.width(), toplevel.restore_size.height());
-            if (toplevel.foreign_handle)
-                wlr_foreign_toplevel_handle_v1_set_maximized(toplevel.foreign_handle, false);
-            double new_x = server.cursor->x - fraction_x * toplevel.restore_size.width();
-            wlr_scene_node_set_position(&toplevel.scene_tree->node, new_x, toplevel.scene_tree->node.y);
-            toplevel_report_position(toplevel);
-        }
+        toplevel_restore_for_move(toplevel, server.cursor->x, server.cursor->y);
         begin_grab(server, &toplevel, nullptr, mode, server.cursor->x - toplevel.scene_tree->node.x, server.cursor->y - toplevel.scene_tree->node.y);
         return;
     }

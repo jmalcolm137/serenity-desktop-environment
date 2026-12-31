@@ -64,4 +64,5 @@ void update_button_pressed(Server& server, FrameHit const& hit);
 void toplevel_update_frame(Toplevel& toplevel);
 void apply_toplevel_decoration(Toplevel& toplevel);
 bool handle_frame_press(Server& server, uint32_t button, uint32_t time);
+void update_titlebar_drag(Server& server);
 void handle_frame_release(Server& server, uint32_t);

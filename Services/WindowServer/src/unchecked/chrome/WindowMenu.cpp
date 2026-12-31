@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "WindowMenu.h"
 #include "Compositor.h"
 #include "Focus.h"
 #include "Frame.h"
 #include "Pointer.h"
 #include "Resources.h"
-#include "WindowMenu.h"
+#include "XWayland.h"
+#include "XWaylandFrame.h"
 #include "XdgShell.h"
 
 #include <AK/StdLibExtras.h>
@@ -148,6 +150,7 @@ void close_window_menu(Server& server)
     menu.open = false;
     menu.ignore_release = false;
     menu.toplevel = nullptr;
+    menu.x11_toplevel = nullptr;
     menu.hovered_index = -1;
     menu.pressed_index = -1;
     menu.entries.clear_with_capacity();
@@ -166,6 +169,7 @@ void open_window_menu(Server& server, Toplevel& toplevel, Gfx::IntPoint position
     // opened it is consumed here, not by an interactive frame drag.
     cancel_frame_grab(server);
     menu.toplevel = &toplevel;
+    menu.x11_toplevel = nullptr;
     menu.hovered_index = -1;
     menu.pressed_index = -1;
     menu.entries.clear_with_capacity();
@@ -207,6 +211,51 @@ void open_window_menu(Server& server, Toplevel& toplevel, Gfx::IntPoint position
     dbgln("WindowServer: window menu opened for wm_id={}", toplevel.wm_id);
 }
 
+void open_window_menu(Server& server, X11Toplevel& toplevel, Gfx::IntPoint position)
+{
+    close_window_menu(server);
+
+    auto& menu = server.window_menu;
+    menu.open = true;
+    menu.ignore_release = true;
+    cancel_frame_grab(server);
+    menu.toplevel = nullptr;
+    menu.x11_toplevel = &toplevel;
+    menu.hovered_index = -1;
+    menu.pressed_index = -1;
+    menu.entries.clear_with_capacity();
+
+    auto add_item = [&](ByteString text, WindowMenuAction action, bool enabled, RefPtr<Gfx::Bitmap> icon = nullptr, bool is_default = false) {
+        WindowMenuEntry entry;
+        entry.text = move(text);
+        entry.action = action;
+        entry.enabled = enabled;
+        entry.icon = move(icon);
+        entry.is_default = is_default;
+        menu.entries.append(move(entry));
+    };
+    auto add_separator = [&] {
+        WindowMenuEntry entry;
+        entry.is_separator = true;
+        menu.entries.append(move(entry));
+    };
+
+    bool const minimized = toplevel.xsurface && toplevel.xsurface->minimized;
+    add_item(minimized ? ByteString { "&Unminimize" } : ByteString { "Mi&nimize" }, WindowMenuAction::MinimizeOrUnminimize, true);
+    add_item(toplevel.maximized ? ByteString { "&Restore" } : ByteString { "Ma&ximize" }, WindowMenuAction::MaximizeOrRestore, true);
+    add_item(ByteString { "&Move" }, WindowMenuAction::Move, !minimized && !toplevel.maximized, g_frame_icons.move);
+    add_separator();
+    add_item(ByteString { "&Close" }, WindowMenuAction::Close, true, g_frame_icons.close, true);
+
+    menu.rect = { position.x(), position.y(), 0, 0 };
+    layout_window_menu(server, menu);
+    paint_window_menu(server, menu);
+
+    menu.node->raise_to_top();
+    menu.node->set_visible(true);
+    dbgln("WindowServer: window menu opened for X11 wm_id={}", toplevel.wm_id);
+}
+
 void update_window_menu_hover(Server& server, double x, double y)
 {
     auto& menu = server.window_menu;
@@ -227,9 +276,35 @@ static void activate_window_menu_item(Server& server, int index)
         return;
 
     auto* toplevel = menu.toplevel;
+    auto* x11 = menu.x11_toplevel;
     close_window_menu(server);
-    if (!toplevel)
+    if (!toplevel && !x11)
         return;
+
+    if (x11) {
+        switch (entry.action) {
+        case WindowMenuAction::MinimizeOrUnminimize:
+            if (x11->xsurface)
+                wlr_xwayland_surface_set_minimized(x11->xsurface, !x11->xsurface->minimized);
+            break;
+        case WindowMenuAction::MaximizeOrRestore:
+            focus_x11_toplevel(server, x11);
+            x11_set_maximized(*x11, !x11->maximized);
+            x11_update_frame(*x11);
+            break;
+        case WindowMenuAction::Move:
+            focus_x11_toplevel(server, x11);
+            x11_begin_interactive(*x11, CursorMode::Move, 0);
+            break;
+        case WindowMenuAction::Close:
+            if (x11->xsurface)
+                wlr_xwayland_surface_close(x11->xsurface);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
 
     switch (entry.action) {
     case WindowMenuAction::MinimizeOrUnminimize:

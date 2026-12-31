@@ -116,6 +116,7 @@ enum class CursorMode {
 struct Server;
 struct Output;
 struct Toplevel;
+struct X11Toplevel;
 
 // The window menu shown by right-clicking a titlebar, mirroring SerenityOS's
 // Window::ensure_window_menu().
@@ -147,6 +148,7 @@ struct WindowMenu {
     // release; that release must not dismiss the freshly opened menu.
     bool ignore_release { false };
     Toplevel* toplevel { nullptr };
+    X11Toplevel* x11_toplevel { nullptr };
     Vector<WindowMenuEntry> entries;
     Gfx::IntRect rect; // Screen coordinates.
     int hovered_index { -1 };

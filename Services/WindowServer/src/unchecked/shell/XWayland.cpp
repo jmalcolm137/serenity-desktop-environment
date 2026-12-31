@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "XWayland.h"
 #include "Compositor.h"
 #include "Focus.h"
 #include "InputMethod.h"
@@ -13,7 +14,7 @@
 #include "Resources.h"
 #include "Trace.h"
 #include "WindowManager.h"
-#include "XWayland.h"
+#include "WindowMenu.h"
 #include "XWaylandFrame.h"
 
 #include <stdlib.h>
@@ -442,6 +443,8 @@ static void x11_surface_destroy(wl_listener* listener, void*)
     wl_list_remove(&toplevel->destroy.link);
     if (server.xwayland.focused == toplevel)
         server.xwayland.focused = nullptr;
+    if (server.window_menu.open && server.window_menu.x11_toplevel == toplevel)
+        close_window_menu(server);
     forget_grab_window(server, *toplevel);
     forget_frame_press(server, *toplevel);
     if (toplevel->wm_id != 0)
@@ -550,6 +553,34 @@ void x11_set_maximized(X11Toplevel& toplevel, bool maximized)
     int const y = toplevel.restore_size.height() > 0 ? toplevel.restore_position.y() : toplevel.xsurface->y;
     x11_configure_geometry(toplevel, x, y, width, height);
     dbgln("WindowServer: restored X11 window '{}' at {},{} size {}x{}", toplevel.title, x, y, width, height);
+}
+
+void x11_restore_maximized_for_move(X11Toplevel& toplevel, double origin_x, double origin_y, double cursor_x, double cursor_y)
+{
+    if (!toplevel.maximized || !toplevel.xsurface || toplevel.override_redirect || !toplevel.scene_tree)
+        return;
+
+    int const width = toplevel.restore_size.width() > 0 ? toplevel.restore_size.width() : toplevel.xsurface->width;
+    int const height = toplevel.restore_size.height() > 0 ? toplevel.restore_size.height() : toplevel.xsurface->height;
+    int const frame_width = toplevel.frame_size.width() > 0 ? toplevel.frame_size.width() : toplevel.xsurface->width;
+    int const frame_height = toplevel.frame_size.height() > 0 ? toplevel.frame_size.height() : toplevel.xsurface->height;
+    double const fraction_x = clamp((origin_x - toplevel.scene_tree->node.x) / max(1, frame_width), 0.0, 1.0);
+    double const fraction_y = clamp((origin_y - toplevel.scene_tree->node.y) / max(1, frame_height), 0.0, 1.0);
+    int const restored_frame_width = width + (toplevel.frame_decorated ? toplevel.frame_left + toplevel.frame_right : 0);
+    int const restored_frame_height = height + (toplevel.frame_decorated ? toplevel.frame_top + toplevel.frame_bottom : 0);
+    int const x = static_cast<int>(cursor_x - fraction_x * restored_frame_width);
+    int const y = static_cast<int>(cursor_y - fraction_y * restored_frame_height);
+
+    toplevel.maximized = false;
+    wlr_xwayland_surface_set_maximized(toplevel.xsurface, false, false);
+    x11_configure_geometry(toplevel, x, y, width, height);
+    toplevel.restore_position = {
+        static_cast<int>(toplevel.scene_tree->node.x),
+        static_cast<int>(toplevel.scene_tree->node.y),
+    };
+    toplevel.restore_size = { width, height };
+    dbgln("WindowServer: restored X11 window '{}' for move at {},{} size {}x{}",
+        toplevel.title, toplevel.restore_position.x(), toplevel.restore_position.y(), width, height);
 }
 
 void x11_set_fullscreen(X11Toplevel& toplevel, bool fullscreen)

@@ -4,19 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "XWaylandFrame.h"
 #include "Compositor.h"
 #include "Frame.h"
 #include "Output.h"
 #include "Pointer.h"
 #include "Resources.h"
+#include "WindowMenu.h"
 #include "WindowSwitcher.h"
 #include "XWayland.h"
-#include "XWaylandFrame.h"
 
 #include <LibGfx/Palette.h>
 #include <LibGfx/WindowTheme.h>
-#include <WindowServer/WindowType.h>
 #include <WindowServer/WindowMode.h>
+#include <WindowServer/WindowType.h>
 
 #include <string.h>
 #include <unistd.h>
@@ -169,12 +170,20 @@ FrameHit x11_hit_test_frame(Server& server, double x, double y)
     return hit;
 }
 
+void x11_begin_titlebar_move(X11Toplevel& toplevel, double origin_x, double origin_y)
+{
+    auto& server = *toplevel.server;
+    x11_restore_maximized_for_move(toplevel, origin_x, origin_y, server.cursor->x, server.cursor->y);
+    begin_grab(server, nullptr, &toplevel, CursorMode::Move, server.cursor->x - toplevel.scene_tree->node.x, server.cursor->y - toplevel.scene_tree->node.y);
+}
+
 void x11_begin_interactive(X11Toplevel& toplevel, CursorMode mode, uint32_t edges)
 {
     auto& server = *toplevel.server;
     int width = toplevel.xsurface->width;
     int height = toplevel.xsurface->height;
     if (mode == CursorMode::Move) {
+        x11_restore_maximized_for_move(toplevel, server.cursor->x, server.cursor->y, server.cursor->x, server.cursor->y);
         begin_grab(server, nullptr, &toplevel, mode, server.cursor->x - toplevel.scene_tree->node.x, server.cursor->y - toplevel.scene_tree->node.y);
         return;
     }
@@ -191,6 +200,13 @@ void forget_frame_press(Server& server, X11Toplevel& toplevel)
 {
     if (server.frame_press.x11 == &toplevel)
         server.frame_press.x11 = nullptr;
+    if (server.frame_press.x11_titlebar_toplevel == &toplevel) {
+        server.frame_press.x11_titlebar_toplevel = nullptr;
+        server.frame_press.titlebar_dragging = false;
+        server.frame_press.double_click_pending = false;
+    }
+    if (server.frame_press.last_x11_titlebar_toplevel == &toplevel)
+        server.frame_press.last_x11_titlebar_toplevel = nullptr;
 }
 
 static void x11_frame_button_action(X11Toplevel& toplevel, int button_index)
@@ -210,15 +226,26 @@ static void x11_frame_button_action(X11Toplevel& toplevel, int button_index)
     }
 }
 
-bool handle_x11_frame_press(Server& server, uint32_t button)
+bool handle_x11_frame_press(Server& server, uint32_t button, uint32_t time)
 {
     auto hit = x11_hit_test_frame(server, server.cursor->x, server.cursor->y);
     auto* toplevel = hit.x11_toplevel;
     if (!toplevel)
         return false;
+    if (button == BTN_RIGHT && hit.region == FrameRegion::Titlebar) {
+        focus_x11_toplevel(server, toplevel);
+        server.frame_press.x11_titlebar_toplevel = nullptr;
+        server.frame_press.titlebar_dragging = false;
+        server.frame_press.double_click_pending = false;
+        open_window_menu(server, *toplevel, Gfx::IntPoint { static_cast<int>(server.cursor->x), static_cast<int>(server.cursor->y) });
+        return true;
+    }
     if (button == BTN_LEFT && hit.region == FrameRegion::Button) {
         server.frame_press.x11 = toplevel;
         server.frame_press.x11_button_index = hit.button_index;
+        server.frame_press.x11_titlebar_toplevel = nullptr;
+        server.frame_press.titlebar_dragging = false;
+        server.frame_press.double_click_pending = false;
         toplevel->hovered_button = hit.button_index;
         toplevel->pressed_button = hit.button_index;
         x11_update_frame(*toplevel);
@@ -226,19 +253,69 @@ bool handle_x11_frame_press(Server& server, uint32_t button)
     }
     if (button == BTN_LEFT && hit.region == FrameRegion::Titlebar) {
         focus_x11_toplevel(server, toplevel);
-        x11_begin_interactive(*toplevel, CursorMode::Move, 0);
+        bool same_window = server.frame_press.last_x11_titlebar_toplevel == toplevel
+            && server.frame_press.last_titlebar_toplevel == nullptr;
+        double dx = server.cursor->x - server.frame_press.last_titlebar_x;
+        double dy = server.cursor->y - server.frame_press.last_titlebar_y;
+        server.frame_press.double_click_pending = same_window
+            && (time - server.frame_press.last_titlebar_time) < static_cast<uint32_t>(Config::input().mouse.double_click_speed)
+            && (dx * dx + dy * dy) <= (6 * 6);
+        server.frame_press.last_titlebar_toplevel = nullptr;
+        server.frame_press.last_x11_titlebar_toplevel = toplevel;
+        server.frame_press.last_titlebar_time = time;
+        server.frame_press.last_titlebar_x = server.cursor->x;
+        server.frame_press.last_titlebar_y = server.cursor->y;
+        server.frame_press.x11_titlebar_toplevel = toplevel;
+        server.frame_press.titlebar_press_x = server.cursor->x;
+        server.frame_press.titlebar_press_y = server.cursor->y;
+        server.frame_press.titlebar_dragging = false;
         return true;
     }
     if (button == BTN_LEFT && hit.region == FrameRegion::Border) {
         focus_x11_toplevel(server, toplevel);
+        server.frame_press.x11_titlebar_toplevel = nullptr;
+        server.frame_press.titlebar_dragging = false;
+        server.frame_press.double_click_pending = false;
         x11_begin_interactive(*toplevel, CursorMode::Resize, hit.edges);
         return true;
     }
     return false;
 }
 
+void update_x11_titlebar_drag(Server& server)
+{
+    auto* toplevel = server.frame_press.x11_titlebar_toplevel;
+    if (!toplevel || server.frame_press.titlebar_dragging)
+        return;
+
+    double const dx = server.cursor->x - server.frame_press.titlebar_press_x;
+    double const dy = server.cursor->y - server.frame_press.titlebar_press_y;
+    if ((dx * dx + dy * dy) < (titlebar_drag_threshold * titlebar_drag_threshold))
+        return;
+
+    server.frame_press.titlebar_dragging = true;
+    server.frame_press.double_click_pending = false;
+    server.frame_press.last_titlebar_toplevel = nullptr;
+    server.frame_press.last_x11_titlebar_toplevel = nullptr;
+    server.frame_press.last_titlebar_time = 0;
+    x11_begin_titlebar_move(*toplevel, server.frame_press.titlebar_press_x, server.frame_press.titlebar_press_y);
+}
+
 void handle_x11_frame_release(Server& server, uint32_t button)
 {
+    if (server.frame_press.x11_titlebar_toplevel) {
+        auto* toplevel = server.frame_press.x11_titlebar_toplevel;
+        bool const dragging = server.frame_press.titlebar_dragging;
+        bool const double_click = server.frame_press.double_click_pending;
+        server.frame_press.x11_titlebar_toplevel = nullptr;
+        server.frame_press.titlebar_dragging = false;
+        server.frame_press.double_click_pending = false;
+        if (!dragging && double_click) {
+            x11_set_maximized(*toplevel, !toplevel->maximized);
+            x11_update_frame(*toplevel);
+        }
+        return;
+    }
     auto* toplevel = server.frame_press.x11;
     if (!toplevel)
         return;
